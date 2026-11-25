@@ -8,6 +8,7 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 
 - API entrypoint: `/Users/maxbisschop/dev/www/notes2/api.php`
 - External write API implementation: `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
+- Environment loader: `/Users/maxbisschop/dev/www/notes2/api/environment.php`
 - Shared note creation: `/Users/maxbisschop/dev/www/notes2/api/note_create.php`
 - External public entrypoint: `/Users/maxbisschop/dev/www/notes2/public/api/notes.php`
 - GET handler: `/Users/maxbisschop/dev/www/notes2/api/handlers/get.php`
@@ -62,7 +63,9 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 6. `POST /api/notes` creates notes for trusted external tools.
    - it is separate from the cookie-authenticated browser API
    - it accepts only the fields `title`, `content_html`, and optional `group`
-   - `NOTES_API_TOKEN` is read exclusively from the process environment and compared with `hash_equals`
+   - an existing process `NOTES_API_TOKEN` takes precedence; otherwise the application loads it from the project-root `.env`
+   - only `NOTES_API_TOKEN` is read from `.env`, and the loaded value is compared with `hash_equals`
+   - `.env` must not be world-readable and remains excluded from Git
    - requests must use HTTPS and the exact `Bearer <token>` authorization scheme
    - `group` is stored using the existing `Group. Title` convention
    - omitting `group`, or using `Other`, stores the plain title so the webinterface applies its existing `Other` group
@@ -98,6 +101,9 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 
 - When the external API token is missing from the environment:
   - the external endpoint returns a safe `500 api_not_configured` response
+
+- When `.env` is unreadable, world-readable, duplicated, or malformed:
+  - the external endpoint returns a generic `500` without exposing the token or configuration details
 
 - When external authentication is missing, malformed, or invalid:
   - the external endpoint returns `401 unauthorized`
@@ -139,9 +145,11 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 - `/Users/maxbisschop/dev/www/notes2/api/handlers/delete.php`
 - `/Users/maxbisschop/dev/www/notes2/api/error_handler.php`
 - `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
+- `/Users/maxbisschop/dev/www/notes2/api/environment.php`
 - `/Users/maxbisschop/dev/www/notes2/api/note_create.php`
 - `/Users/maxbisschop/dev/www/notes2/public/api/notes.php`
 - `/Users/maxbisschop/dev/www/notes2/tests/api_notes_integration.php`
+- `/Users/maxbisschop/dev/www/notes2/tests/environment_test.php`
 - `/Users/maxbisschop/dev/www/notes2/api/tags_helper.php`
 - `/Users/maxbisschop/dev/www/notes2/api/pin_helper.php`
 - `/Users/maxbisschop/dev/www/notes2/api/settings_helper.php`

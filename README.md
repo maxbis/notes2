@@ -14,15 +14,20 @@ Een kleine webapplicatie voor het schrijven, ordenen en delen van notities.
    openssl rand -hex 32
    ```
 
-2. Stel dit token in als environmentvariabele van PHP-FPM of de applicatieservice:
+2. Maak in de project-root een niet-gecommit `.env`-bestand:
 
    ```sh
    NOTES_API_TOKEN=plaats-hier-het-gegenereerde-token
    ```
 
-3. Herstart of reload PHP-FPM zodat workerprocessen de nieuwe environmentvariabele ontvangen.
+3. Zorg dat PHP-FPM het bestand kan lezen, maar andere servergebruikers niet:
 
-`.env.example` documenteert de variabelenaam, maar de applicatie leest geen gecommit `.env`-bestand in. Neem het echte token nooit op in Git, frontendcode, URL's of queryparameters.
+   ```sh
+   chown max:www-data .env
+   chmod 640 .env
+   ```
+
+De applicatie leest alleen `NOTES_API_TOKEN` uit `.env`; overige regels worden genegeerd. Een reeds ingestelde procesvariabele heeft voorrang. Wereldleesbare `.env`-bestanden worden geweigerd. `.env` staat in `.gitignore`; neem het echte token nooit op in Git, frontendcode, URL's of queryparameters.
 
 Het endpoint accepteert uitsluitend HTTPS, `POST`, `Content-Type: application/json` en `Authorization: Bearer <token>`. Het token wordt timing-safe vergeleken. De maximale requestgrootte is 128 KiB; `content_html` mag maximaal 60.000 bytes bevatten.
 
@@ -66,8 +71,8 @@ Fouten gebruiken steeds dezelfde JSON-vorm met `ok: false`, een machineleesbare 
 ### Token vervangen
 
 1. Genereer een nieuw token met `openssl rand -hex 32`.
-2. Vervang `NOTES_API_TOKEN` in de geheime runtimeconfiguratie.
-3. Reload PHP-FPM of de applicatieservice.
+2. Vervang `NOTES_API_TOKEN` in het beveiligde `.env`-bestand.
+3. Een PHP-FPM-reload is niet vereist; de API leest `.env` per request wanneer geen procesvariabele is ingesteld.
 4. Werk de vertrouwde externe tool bij met het nieuwe token.
 5. Controleer met een request dat het oude token `401` en het nieuwe token `201` oplevert.
 

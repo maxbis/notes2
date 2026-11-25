@@ -7,6 +7,8 @@ const NOTES_EXTERNAL_API_MAX_TITLE_CHARS = 120;
 const NOTES_EXTERNAL_API_MAX_GROUP_CHARS = 40;
 const NOTES_EXTERNAL_API_DEFAULT_GROUP = 'Other';
 
+require_once __DIR__ . '/environment.php';
+
 /** @param array<string, mixed> $extra */
 function notes_external_error(int $status, string $code, string $message, array $extra = []): never
 {
@@ -73,6 +75,7 @@ function handle_external_notes_request(): void
         notes_external_error(405, 'method_not_allowed', 'Only POST is allowed.');
     }
 
+    notes_load_api_token_from_dotenv(dirname(__DIR__));
     $expectedToken = getenv('NOTES_API_TOKEN');
     if (!is_string($expectedToken) || $expectedToken === '') {
         notes_external_error(500, 'api_not_configured', 'The notes write API is not configured.');
