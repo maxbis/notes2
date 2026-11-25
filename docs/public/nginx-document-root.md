@@ -7,12 +7,12 @@ Deploy Notes where nginx serves the project's `public/` directory.
 ## Location
 
 - Document root: `/Users/maxbisschop/dev/www/notes2/public` in this checkout; use the equivalent path on the server.
-- Web entrypoints: `public/index.php`, `public/app.php`, `public/api.php`, `public/login/index.php`, and `public/public/index.php`.
+- Web entrypoints: `public/index.php`, `public/app.php`, `public/api.php`, `public/api/notes.php`, `public/login/index.php`, and `public/public/index.php`.
 - PHP implementations and configuration: project root and `api/` and `login/` directories outside the document root.
 
 ## Inputs/Outputs
 
-- Browser URLs: `/`, `/app.php`, `/api.php`, `/login/`, and `/public/?id=...`.
+- Browser URLs: `/`, `/app.php`, `/api.php`, `/api/notes`, `/login/`, and `/public/?id=...`.
 - Static URLs: `/app.js`, `/js/`, `/style.css`, `/warm-paper/`, `/vendor/`, `/icons/`, `/manifest.webmanifest`, and `/login/login.css`.
 - Private files such as `config.php` and `login/validkeys.txt` are not reachable as static files from the document root.
 
@@ -23,6 +23,16 @@ Deploy Notes where nginx serves the project's `public/` directory.
 3. Allow PHP to read the parent project directory, because each web entrypoint includes its implementation there.
 4. Preserve query strings for the API and public note URL. Directory requests to `/login/` and `/public/` should run their nested `index.php` files.
 5. Keep the app and all files together in the same deployed checkout. Do not publish only the `public/` directory.
+6. Route the extensionless endpoint to its PHP entrypoint before the general PHP location:
+
+   ```nginx
+   location = /api/notes {
+       rewrite ^ /api/notes.php last;
+   }
+   ```
+
+7. Keep `/api/notes.php` as an internal implementation path; trusted clients use `/api/notes`.
+8. Pass HTTPS state to PHP so `$_SERVER['HTTPS']` is set for TLS requests; the external write endpoint rejects requests when PHP cannot verify HTTPS.
 
 ## Edge Cases/Failure Modes
 

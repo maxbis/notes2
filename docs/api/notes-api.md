@@ -7,6 +7,9 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 ## Location
 
 - API entrypoint: `/Users/maxbisschop/dev/www/notes2/api.php`
+- External write API implementation: `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
+- Shared note creation: `/Users/maxbisschop/dev/www/notes2/api/note_create.php`
+- External public entrypoint: `/Users/maxbisschop/dev/www/notes2/public/api/notes.php`
 - GET handler: `/Users/maxbisschop/dev/www/notes2/api/handlers/get.php`
 - POST handler: `/Users/maxbisschop/dev/www/notes2/api/handlers/post.php`
 - PUT handler: `/Users/maxbisschop/dev/www/notes2/api/handlers/put.php`
@@ -19,6 +22,7 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
   - `POST` requests for note creation
   - `PUT` requests for note updates, pinning, and public-default setting changes
   - `DELETE` requests for note removal
+  - HTTPS `POST /api/notes` requests authenticated with `NOTES_API_TOKEN`
 - Outputs:
   - JSON responses for notes, note lists, metadata updates, and errors
   - `409 conflict` responses for optimistic-lock failures
@@ -55,22 +59,35 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - note HTML is sanitized before insert
    - the inserted note is reloaded and returned with tags attached
 
-6. `PUT` handles sharing, settings, pinning, and note updates.
+6. `POST /api/notes` creates notes for trusted external tools.
+   - it is separate from the cookie-authenticated browser API
+   - it accepts only the fields `title`, `content_html`, and optional `group`
+   - `NOTES_API_TOKEN` is read exclusively from the process environment and compared with `hash_equals`
+   - requests must use HTTPS and the exact `Bearer <token>` authorization scheme
+   - `group` is stored using the existing `Group. Title` convention
+   - omitting `group`, or using `Other`, stores the plain title so the webinterface applies its existing `Other` group
+   - note creation delegates to `create_note`, the same storage path used by the browser `POST`
+   - HTML is sanitized by `sanitize_note_html` before the prepared insert
+   - the endpoint has a 128 KiB request limit and a 60,000-byte HTML limit
+   - unknown fields and uncontrolled group names are rejected
+   - successful responses return `201` with the note ID, external title, group, and editor URL
+
+7. `PUT` handles sharing, settings, pinning, and note updates.
    - `set_public_default` stores or clears the Default Published note
    - `set_sharing` publishes, disables, or regenerates a note’s public link
    - `set_pinned` toggles a note’s pinned flag and bumps its version
    - standard note update writes title, content, tags, and pin state
 
-7. Standard `PUT` note updates use optimistic locking.
+8. Standard `PUT` note updates use optimistic locking.
    - the client sends `expected_version`
    - the server updates only when the database version matches
    - a mismatch returns `409 conflict` with current server data and version details
 
-8. Forced overwrite is explicit.
+9. Forced overwrite is explicit.
    - when `force_overwrite` is true and the server has a newer version, the API first copies the overwritten server version into a new note
    - the original note is then updated unconditionally and its version is bumped
 
-9. `DELETE` removes a note by `hash_id`.
+10. `DELETE` removes a note by `hash_id`.
    - deleting the Default Published note also clears the default setting
    - the response includes the remaining `public_default_hash_id`, or `null`
 
@@ -78,6 +95,21 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 
 - When request JSON is invalid:
   - handlers return `400 Invalid JSON`
+
+- When the external API token is missing from the environment:
+  - the external endpoint returns a safe `500 api_not_configured` response
+
+- When external authentication is missing, malformed, or invalid:
+  - the external endpoint returns `401 unauthorized`
+
+- When the external endpoint is used over plain HTTP:
+  - it returns `400 https_required` before processing credentials or content
+
+- When an external request or its HTML content exceeds a configured limit:
+  - it returns `413 payload_too_large`
+
+- When an external request uses an unsupported method:
+  - it returns `405 method_not_allowed` and advertises `Allow: POST`
 
 - When metadata-list `limit` is malformed or outside 1 through 100:
   - the API returns `400`
@@ -106,6 +138,10 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 - `/Users/maxbisschop/dev/www/notes2/api/handlers/put.php`
 - `/Users/maxbisschop/dev/www/notes2/api/handlers/delete.php`
 - `/Users/maxbisschop/dev/www/notes2/api/error_handler.php`
+- `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
+- `/Users/maxbisschop/dev/www/notes2/api/note_create.php`
+- `/Users/maxbisschop/dev/www/notes2/public/api/notes.php`
+- `/Users/maxbisschop/dev/www/notes2/tests/api_notes_integration.php`
 - `/Users/maxbisschop/dev/www/notes2/api/tags_helper.php`
 - `/Users/maxbisschop/dev/www/notes2/api/pin_helper.php`
 - `/Users/maxbisschop/dev/www/notes2/api/settings_helper.php`
