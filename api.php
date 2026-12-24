@@ -4,7 +4,7 @@ declare(strict_types=1);
 // Ensure API always returns JSON (even on fatals) so the frontend can show a useful error.
 // Optional debug mode:
 // - Set `define('NOTES_DEBUG_TOKEN', '...');` in config.php (recommended, config.php is gitignored)
-// - Then call: api.php?debug=1&token=YOUR_TOKEN
+// - Then call: api.php?view=list&debug=1&token=YOUR_TOKEN
 
 ob_start();
 

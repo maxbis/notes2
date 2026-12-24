@@ -19,7 +19,7 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 ## Inputs/Outputs
 
 - Inputs:
-  - `GET` requests for all notes, metadata-only note lists, one note by `id`, or lightweight freshness fields
+  - `GET` requests for paginated summaries, tags, open todos, one note by `id`, or lightweight freshness fields
   - `POST` requests for note creation
   - `PUT` requests for note updates, pinning, and public-default setting changes
   - `DELETE` requests for note removal
@@ -35,10 +35,11 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - shutdown and exception handling convert fatals into JSON payloads
    - config, database helpers, sanitization config, and utility functions are loaded before dispatch
 
-2. `GET` supports full-list, tag and single-note modes.
+2. `GET` requires a note ID or an explicit view.
    - `GET api.php?view=tags` returns a `tags` array with one entry per tag across the entire collection. Each entry contains `tag`, integer `count` and `last_used` (the latest update timestamp of a note with that tag).
    - Tag totals ignore search terms, filters and pagination. The response includes no note content. An empty collection returns `{"tags":[]}`.
-   - Without `id` or `view`, the API returns all notes plus `public_default_hash_id`
+   - Authenticated requests without `id` or `view` return HTTP 410 Gone. Replace the former full-list call with `GET api.php?view=list` and follow each `next_cursor`. Fetch individual bodies by ID.
+   - An unsupported view without an ID, or an empty or array-valued ID, returns HTTP 400. The supported views are `list`, `tags` and `todos`.
    - With `id`, the API returns one note by `hash_id`
    - With `fields=version,updated_at`, the API returns only freshness data for the selected note
 
@@ -53,7 +54,7 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - the final page returns `next_cursor: null`. Malformed cursors return HTTP 400.
    - the cursor stores the last returned sort key, so deleting that note does not invalidate the next page. Changes that move notes ahead of the cursor may require refreshing the list.
    - `schema.sql` includes the optional `idx_notes_list` index for this ordering
-   - the legacy no-parameter response remains unchanged for frontend compatibility
+   - each page includes `public_default_hash_id` for the default published note
 
 4. Sidebar previews are stored in `notes.preview`.
    - Browser and external creates, versioned updates and forced saves generate previews from the complete sanitized HTML in the same statement that stores the content. Conflict copies use the previous server HTML.

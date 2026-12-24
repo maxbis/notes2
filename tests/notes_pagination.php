@@ -5,6 +5,7 @@ declare(strict_types=1);
 // All writes target connection-local temporary tables.
 if (PHP_SAPI !== 'cli') exit;
 require_once __DIR__ . '/../api/handlers/get.php';
+require_once __DIR__ . '/../api/sharing_helper.php';
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $db = new mysqli('127.0.0.1', getenv('NOTES_TEST_USER') ?: 'root',
     getenv('NOTES_TEST_PASSWORD') ?: '', getenv('NOTES_TEST_DB') ?: 'notes');
@@ -25,9 +26,9 @@ for ($id = 1; $id <= 9; $id++) {
 }
 
 function page(mysqli $db, array $params): array {
-    $_GET = $params + ['limit' => '2'];
+    $_GET = isset($params['id']) ? $params : $params + ['view' => 'list', 'limit' => '2'];
     ob_start();
-    handle_notes_list($db);
+    handle_get($db);
     return json_decode(ob_get_clean(), true, 512, JSON_THROW_ON_ERROR);
 }
 
@@ -46,6 +47,14 @@ function checkPages(mysqli $db, array $filters, array $expected): void {
     } while ($expected);
 }
 
+$single = page($db, ['id' => 'n2']);
+$freshness = page($db, ['id' => 'n2', 'fields' => 'version,updated_at']);
+$todos = page($db, ['view' => 'todos']);
+if (($single['content'] ?? null) !== 'other' || isset($single['notes'])
+    || !isset($freshness['version'], $freshness['updated_at']) || isset($freshness['content'])
+    || ($todos['notes'] ?? null) !== []) {
+    throw new RuntimeException('Unexpected single-note, freshness or todo response');
+}
 checkPages($db, [], ['n3','n2','n1','n5','n4','n9','n8','n7','n6']);
 checkPages($db, ['tags' => ['even']], ['n2','n4','n8','n6']);
 checkPages($db, ['tags' => ['even'], 'q' => 'text'], ['n4','n8','n6']);

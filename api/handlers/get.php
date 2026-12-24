@@ -415,6 +415,9 @@ function handle_get(mysqli $conn): void {
     if (isset($_GET['id'])) {
         // Get single note by hash_id
         $hash_id = $_GET['id'];
+        if (!is_string($hash_id) || trim($hash_id) === '') {
+            __notes_json_error(400, 'Invalid note ID');
+        }
         $fields = isset($_GET['fields']) ? $_GET['fields'] : '';
         if ($fields === 'version,updated_at') {
             $stmt = $conn->prepare("SELECT version, updated_at FROM notes WHERE hash_id = ?");
@@ -434,18 +437,9 @@ function handle_get(mysqli $conn): void {
     } elseif (isset($_GET['view']) && $_GET['view'] === 'list') {
         handle_notes_list($conn);
     } else {
-        // Get all notes and the Default Published note
-        $result = $conn->query("SELECT id, hash_id, public_token, is_published, title, content, is_pinned, created_at, updated_at, version FROM notes ORDER BY updated_at DESC");
-        if ($result === false) __notes_db_fail($conn, 'query: select all notes');
-        $notes = [];
-        while ($row = $result->fetch_assoc()) {
-            $notes[] = normalize_note_sharing($row);
+        if (!isset($_GET['view'])) {
+            __notes_json_error(410, 'Full note list retired. Use ?view=list for summaries or ?id=... for one note.');
         }
-        $publicDefaultHashId = get_setting($conn, 'public_default_hash_id');
-        $payload = [
-            'notes' => attach_tags_to_notes($conn, $notes),
-            'public_default_hash_id' => $publicDefaultHashId !== null && $publicDefaultHashId !== '' ? $publicDefaultHashId : null
-        ];
-        echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        __notes_json_error(400, 'Unknown view. Use list, tags or todos.');
     }
 }

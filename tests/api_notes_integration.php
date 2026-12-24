@@ -153,9 +153,22 @@ try {
         $keys = @file(dirname(__DIR__) . '/login/validkeys.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         $cookie = trim((string) ($keys[0] ?? ''));
     }
-    assert_true($cookie !== '', 'a validation cookie is available for the legacy API check');
-    $legacy = request($baseUrl . '/api.php?view=list&limit=1', 'GET', null, ['Cookie: validation=' . $cookie]);
-    assert_true($legacy['status'] === 200 && is_array($legacy['json']), 'the existing cookie-authenticated web API still works');
+    assert_true($cookie !== '', 'a validation cookie is available for browser API checks');
+    $headers = ['Cookie: validation=' . $cookie];
+    foreach (['' => 410, '?limit=1' => 410, '?view=all' => 400, '?view[]=list' => 400, '?id=' => 400, '?id[]=x' => 400] as $query => $status) {
+        $rejected = request($baseUrl . '/api.php' . $query, 'GET', null, $headers);
+        assert_true(
+            $rejected['status'] === $status && isset($rejected['json']['error'])
+                && !isset($rejected['json']['notes']) && !isset($rejected['json']['content']),
+            "GET api.php$query rejects the request without returning notes"
+        );
+    }
+    $list = request($baseUrl . '/api.php?view=list&limit=1', 'GET', null, $headers);
+    assert_true(
+        $list['status'] === 200 && is_array($list['json']['notes'] ?? null)
+            && count($list['json']['notes']) <= 1 && !isset($list['json']['notes'][0]['content']),
+        'the paginated browser API returns summaries'
+    );
 
     $legacyHashId = substr(bin2hex(random_bytes(16)), 0, 22);
     $legacyCreate = request($baseUrl . '/api.php', 'POST', json_encode([
