@@ -19,38 +19,7 @@ if (!function_exists('normalize_note_pinned')) {
     require_once __DIR__ . '/../pin_helper.php';
 }
 
-function notes_list_plain_text(string $html): string {
-    $withBlockSpacing = preg_replace(
-        '/<\s*\/?\s*(?:address|article|aside|blockquote|br|div|dl|dt|dd|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|tr|td|th|ul)\b[^>]*>/iu',
-        ' ',
-        $html
-    );
-    $plainText = html_entity_decode(
-        strip_tags($withBlockSpacing ?? $html),
-        ENT_QUOTES | ENT_HTML5,
-        'UTF-8'
-    );
-    $plainText = preg_replace('/\s+/u', ' ', trim($plainText)) ?? '';
-
-    return $plainText;
-}
-
-function notes_list_truncate_text(string $plainText, int $maxLength): string {
-    if (function_exists('mb_strlen') && function_exists('mb_substr')) {
-        return mb_strlen($plainText, 'UTF-8') > $maxLength
-            ? rtrim(mb_substr($plainText, 0, $maxLength, 'UTF-8')) . '…'
-            : $plainText;
-    }
-
-    return strlen($plainText) > $maxLength
-        ? rtrim(substr($plainText, 0, $maxLength)) . '…'
-        : $plainText;
-}
-
-function notes_list_preview(string $html, int $maxLength = 160): string {
-    $plainText = notes_list_plain_text($html);
-    return notes_list_truncate_text($plainText, $maxLength);
-}
+require_once __DIR__ . '/../note_preview.php';
 
 function notes_list_match_preview(string $html, string $query, int $maxLength = 180): string {
     $plainText = notes_list_plain_text($html);
@@ -263,6 +232,19 @@ function handle_open_todos(mysqli $conn): void {
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }
 
+function notes_list_cursor($raw): array {
+    $decoded = is_string($raw) && strlen($raw) <= 128 ? base64_decode($raw, true) : false;
+    $key = $decoded === false ? null : json_decode($decoded, true);
+    if (!is_array($key) || array_keys($key) !== [0, 1, 2]
+        || !in_array($key[0], [0, 1], true)
+        || !is_string($key[1])
+        || !preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $key[1])
+        || !is_int($key[2]) || $key[2] < 1) {
+        __notes_json_error(400, 'Invalid notes cursor');
+    }
+    return $key;
+}
+
 function handle_notes_list(mysqli $conn): void {
     $rawLimit = $_GET['limit'] ?? '50';
     if (!is_scalar($rawLimit) || !preg_match('/^\d+$/', (string)$rawLimit)) {
@@ -330,14 +312,24 @@ function handle_notes_list(mysqli $conn): void {
         $values[] = count($tags);
     }
 
+    if (isset($_GET['cursor'])) {
+        [$pin, $updated, $id] = notes_list_cursor($_GET['cursor']);
+        // Strictly after the last returned row in the descending list order.
+        $where[] = '(n.is_pinned < ?
+            OR (n.is_pinned = ? AND n.updated_at < ?)
+            OR (n.is_pinned = ? AND n.updated_at = ? AND n.id < ?))';
+        $types .= 'iisisi';
+        array_push($values, $pin, $pin, $updated, $pin, $updated, $id);
+    }
+
     $whereSql = $where ? 'WHERE ' . implode(' AND ', $where) : '';
     $fetchLimit = $limit + 1;
     $types .= 'i';
     $values[] = $fetchLimit;
 
     $contentSelection = $includeMatchSnippets
-        ? 'n.content AS content_excerpt'
-        : 'LEFT(n.content, 4096) AS content_excerpt';
+        ? 'n.content AS snippet_html'
+        : 'n.preview, CASE WHEN n.preview IS NULL THEN n.content END AS pending_html';
     $sql = "
         SELECT
             n.id,
@@ -361,21 +353,30 @@ function handle_notes_list(mysqli $conn): void {
 
     $notes = notes_fetch_all_from_stmt($stmt);
     $hasMore = count($notes) > $limit;
+    $nextCursor = null;
     if ($hasMore) {
         $notes = array_slice($notes, 0, $limit);
+        $last = $notes[$limit - 1];
+        $nextCursor = base64_encode(json_encode([
+            (int)$last['is_pinned'], $last['updated_at'], (int)$last['id']
+        ]));
     }
     $notes = attach_tags_to_notes($conn, $notes);
     foreach ($notes as &$note) {
-        $note['preview'] = $includeMatchSnippets
-            ? notes_list_match_preview((string)($note['content_excerpt'] ?? ''), $query)
-            : notes_list_preview((string)($note['content_excerpt'] ?? ''));
-        unset($note['content_excerpt'], $note['id']);
+        if ($includeMatchSnippets) {
+            $note['preview'] = notes_list_match_preview((string)$note['snippet_html'], $query);
+        } elseif ($note['preview'] === null) {
+            // Keep existing notes readable while the CLI backfill is running.
+            $note['preview'] = notes_list_preview((string)$note['pending_html']);
+        }
+        unset($note['snippet_html'], $note['pending_html'], $note['id']);
     }
     unset($note);
 
     $publicDefaultHashId = get_setting($conn, 'public_default_hash_id');
     echo json_encode([
         'notes' => $notes,
+        'next_cursor' => $nextCursor,
         'public_default_hash_id' => $publicDefaultHashId !== null && $publicDefaultHashId !== ''
             ? $publicDefaultHashId
             : null,
@@ -386,6 +387,28 @@ function handle_notes_list(mysqli $conn): void {
             'limit' => $limit,
         ],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+}
+
+function handle_available_tags(mysqli $conn): void {
+    // The (note_id, tag) primary key guarantees one row per tagged note.
+    $result = $conn->query("
+        SELECT nt.tag, COUNT(*) AS note_count, MAX(n.updated_at) AS last_used
+        FROM note_tags nt
+        JOIN notes n ON n.id = nt.note_id
+        GROUP BY nt.tag
+        ORDER BY last_used DESC, note_count DESC, nt.tag
+    ");
+    if (!$result) __notes_db_fail($conn, 'query: available tags');
+
+    $tags = [];
+    while ($row = $result->fetch_assoc()) {
+        $tags[] = [
+            'tag' => $row['tag'],
+            'count' => (int)$row['note_count'],
+            'last_used' => $row['last_used'],
+        ];
+    }
+    echo json_encode(['tags' => $tags], JSON_UNESCAPED_UNICODE);
 }
 
 function handle_get(mysqli $conn): void {
@@ -404,6 +427,8 @@ function handle_get(mysqli $conn): void {
 
         $note = normalize_note_sharing(attach_tags_to_note($conn, fetch_assoc_from_stmt($stmt)));
         echo json_encode($note ? $note : ['error' => 'Note not found'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    } elseif (($_GET['view'] ?? '') === 'tags') {
+        handle_available_tags($conn);
     } elseif (isset($_GET['view']) && $_GET['view'] === 'todos') {
         handle_open_todos($conn);
     } elseif (isset($_GET['view']) && $_GET['view'] === 'list') {

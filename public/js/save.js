@@ -4,7 +4,7 @@ import { readJsonResponse } from './api.js';
 import { getEditorHtml } from './editor.js';
 import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
 import { hasMeaningfulNoteContent } from './utils.js';
-import { getCurrentTags, renderSidebarTagFilters, setCurrentTags, setSavedTags } from './tags.js';
+import { getCurrentTags, updateTagsAfterSave, setCurrentTags, setSavedTags } from './tags.js';
 import { renderInspector } from './inspector.js';
 import { upsertNoteSummary } from './note-summary.js';
 
@@ -134,8 +134,8 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
 
     try {
         let response;
+        let attemptForceOverwrite = !!forceOverwrite;
         if (state.currentNote) {
-            let attemptForceOverwrite = !!forceOverwrite;
 
             while (true) {
                 // Update existing note
@@ -272,7 +272,7 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
             });
         }
         updatePinButtonsForSavedNote(state.currentNote);
-        renderSidebarTagFilters();
+        updateTagsAfterSave(savedNote, attemptForceOverwrite);
 
         // Update saved state
         state.savedTitle = savedNote.title || '';
@@ -374,6 +374,7 @@ export function saveBeforeUnload() {
                     state.originalVersion = data.version != null ? Number(data.version) : null;
                     state.savedTitle = data.title || '';
                     state.savedContent = data.content || '';
+                    updateTagsAfterSave(data);
                     setSavedTags(data.tags || []);
                     setCurrentTags(data.tags || []);
                     state.hasUnsavedChanges = false;
@@ -443,6 +444,7 @@ export function saveBeforeUnload() {
                     state.originalVersion = data.version != null ? Number(data.version) : null;
                     state.savedTitle = data.title || '';
                     state.savedContent = data.content || '';
+                    updateTagsAfterSave(data);
                     setSavedTags(data.tags || []);
                     setCurrentTags(data.tags || []);
                     state.hasUnsavedChanges = false;

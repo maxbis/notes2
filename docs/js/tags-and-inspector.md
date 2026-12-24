@@ -31,7 +31,11 @@ Document how tags are normalized and edited, how tag-based filtering works, and 
    - `currentTags` for the active draft
    - `savedTags` for change detection after successful saves
 3. Tag chips are rendered in both the main editor and the inspector.
-4. Sidebar filters are derived from the loaded metadata summaries.
+4. Sidebar filters use the collection-wide `GET api.php?view=tags` response.
+   - Startup loads tags alongside the first page. Scrolling and filtering leave the totals unchanged.
+   - Saving changed tags, deleting a tagged note or refreshing a note reloads totals. Content-only saves update recency locally.
+   - When loading fails, the sidebar keeps its previous totals and offers a retry.
+   - When a selected tag loses its last note, the filter stays visible with zero matches until cleared.
    - each tag tracks usage count and latest usage time
    - active tags are ranked above inactive tags
    - active filters are sent to the server and require every selected tag to match

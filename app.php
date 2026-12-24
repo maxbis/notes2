@@ -1,5 +1,13 @@
 <?php
 
+// Local servers may expose the project directory instead of public/.
+// Only redirect direct requests, never the include from public/app.php.
+if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
+    $query = $_SERVER['QUERY_STRING'] ?? '';
+    header('Location: public/app.php' . ($query === '' ? '' : '?' . $query), true, 302);
+    exit;
+}
+
 // Validate user access (shared-key cookie gate)
 require_once __DIR__ . '/login/validate.php';
 

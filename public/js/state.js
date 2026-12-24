@@ -12,8 +12,8 @@ const state = {
     searchResults: null,
     searchTerm: '',
     isNotesQueryLoading: false,
-    notesHasMore: false,
-    searchHasMore: false,
+    notesCursor: null,
+    searchCursor: null,
     /** hash_id of the Default Published note (public.php with no id redirects here), or null */
     publicDefaultHashId: null,
     hasUnsavedChanges: false,
@@ -21,6 +21,7 @@ const state = {
     savedContent: '',
     savedTags: [],
     currentTags: [],
+    availableTags: [],
     activeTagFilters: [],
     showAllSidebarTags: false,
     originalVersion: null, // Store original version for conflict detection

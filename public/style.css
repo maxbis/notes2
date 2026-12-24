@@ -704,6 +704,17 @@ body.global-search-open {
     padding: 0.2rem 2px 0 0;
 }
 
+.notes-more {
+    display: block;
+    margin: 0.5rem auto;
+    min-height: 40px;
+}
+
+.notes-more:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
 .note-group {
     margin-bottom: 0.35rem;
 }

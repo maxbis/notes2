@@ -6,7 +6,7 @@ import { setEditorHtml } from './editor.js';
 import { escapeHtml, formatDate, isMobileLayout } from './utils.js';
 import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
 import { showDeleteConfirmDialog } from './modals.js';
-import { getActiveTagFilters, renderSidebarTagFilters, setCurrentTags, setSavedTags } from './tags.js';
+import { getActiveTagFilters, refreshAvailableTags, updateTagsAfterSave, setCurrentTags, setSavedTags } from './tags.js';
 import { renderInspector } from './inspector.js';
 import { noteToSummary, upsertNoteSummary } from './note-summary.js';
 import { applySearchHighlights } from './search-highlights.js';
@@ -21,7 +21,9 @@ const LIST_VIEW_STORAGE_KEY = 'notes2.listView';
 
 const FRESHNESS_CHECK_THROTTLE_MS = 5000;
 const FRESHNESS_CHECK_INTERVAL_MS = 60000;
-const NOTES_LIST_LIMIT = 100;
+let pageObserver = null;
+let pageLoading = false;
+let pageFailed = false;
 const SEARCH_DEBOUNCE_MS = 250;
 // Must be block HTML: bare text in a contenteditable breaks Enter (insertParagraph); see editor.js EMPTY_EDITOR_HTML.
 const DEFAULT_NEW_NOTE_CONTENT = '<p>empty note</p>';
@@ -120,7 +122,7 @@ function noteSharingIndicatorHtml(note) {
 function noteItemHtml(note, title) {
     return `
         <div class="note-item ${state.selectedNoteHashId === note.hash_id ? 'active' : ''}"
-             onclick="window.selectNote('${note.hash_id}')">
+             data-note-id="${escapeHtml(note.hash_id)}" onclick="window.selectNote('${note.hash_id}')">
             <div class="note-item-header">
                 <div class="note-item-title">${normalizePinnedFlag(note) ? '<span class="note-item-pin" aria-hidden="true">📌</span>' : ''}${escapeHtml(title || 'Untitled')}</div>
                 <div class="note-item-trailing">
@@ -145,11 +147,12 @@ function setEditorLoading(isLoading) {
     if (editorShell) editorShell.setAttribute('aria-busy', isLoading ? 'true' : 'false');
 }
 
-async function fetchNotesMetadata({ searchTerm = '', tags = [], signal } = {}) {
+async function fetchNotesMetadata({ searchTerm = '', tags = [], cursor, signal } = {}) {
     const params = new URLSearchParams({
         view: 'list',
-        limit: String(NOTES_LIST_LIMIT)
+        limit: isMobileLayout() ? '20' : '100'
     });
+    if (cursor) params.set('cursor', cursor);
     if (searchTerm) params.set('q', searchTerm);
     tags.forEach(tag => params.append('tags[]', tag));
 
@@ -162,7 +165,7 @@ async function fetchNotesMetadata({ searchTerm = '', tags = [], signal } = {}) {
     return {
         notes: (Array.isArray(data?.notes) ? data.notes : []).map(normalizeSummary),
         publicDefaultHashId: data?.public_default_hash_id || null,
-        hasMore: data?.has_more === true
+        nextCursor: data?.next_cursor || null
     };
 }
 
@@ -327,19 +330,19 @@ export function stopFreshnessInterval() {
 }
 
 export async function loadNotes() {
+    void refreshAvailableTags();
     try {
         const data = await fetchNotesMetadata();
         state.notes = data.notes;
         state.publicDefaultHashId = data.publicDefaultHashId;
-        state.notesHasMore = data.hasMore;
+        state.notesCursor = data.nextCursor;
         state.notes = sortNotesByPinnedAndUpdated(state.notes);
         updatePinButtons(state.currentNote);
-        renderSidebarTagFilters();
         if (hasServerFilters()) {
             await refreshNotesView();
         } else {
             state.searchResults = null;
-            state.searchHasMore = false;
+            state.searchCursor = null;
             renderNotesList();
         }
         if (state.notes.length > 0 && !state.currentNote) {
@@ -355,10 +358,85 @@ export async function loadNotes() {
     }
 }
 
+function resetPageRequest() {
+    pageObserver?.disconnect();
+    pageLoading = false;
+    pageFailed = false;
+    notesQueryController?.abort();
+    notesQueryController = null;
+    notesQuerySequence += 1;
+}
+
+function renderPageButton(list, filtered) {
+    const cursor = filtered ? state.searchCursor : state.notesCursor;
+    if (!cursor) return;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'notes-more btn-secondary wp-button wp-button--secondary';
+    button.setAttribute('aria-live', 'polite');
+    button.disabled = pageLoading;
+    button.textContent = pageLoading ? 'Loading…' : pageFailed ? 'Could not load notes. Retry' : 'Load more notes';
+    list.append(button);
+    const load = () => {
+        if (!pageLoading && list.contains(button)) loadNextPage(list, filtered, cursor, button);
+    };
+    button.addEventListener('click', load);
+    if (!pageLoading && !pageFailed && window.IntersectionObserver) {
+        pageObserver = new IntersectionObserver(entries => {
+            if (entries.some(entry => entry.isIntersecting)) load();
+        }, { root: list, rootMargin: '0px 0px 160px' });
+        pageObserver.observe(button);
+    }
+}
+
+async function loadNextPage(list, filtered, cursor, button) {
+    pageObserver?.disconnect();
+    pageLoading = true;
+    pageFailed = false;
+    button.disabled = true;
+    button.textContent = 'Loading…';
+    const sequence = ++notesQuerySequence;
+    notesQueryController = new AbortController();
+    const searchTerm = currentSearchTerm();
+    try {
+        const data = await fetchNotesMetadata({
+            searchTerm, tags: getActiveTagFilters(), cursor, signal: notesQueryController.signal
+        });
+        if (sequence !== notesQuerySequence) return;
+        const notes = filtered ? state.searchResults : state.notes;
+        // A deep link or a pin change may already have brought a later note into view.
+        const seen = new Set(notes.map(note => note.hash_id));
+        const added = data.notes.filter(note => !seen.has(note.hash_id));
+        notes.push(...added);
+        if (filtered) state.searchCursor = data.nextCursor;
+        else state.notesCursor = data.nextCursor;
+    } catch (error) {
+        if (sequence !== notesQuerySequence) return;
+        console.error('Error loading more notes:', error);
+        pageFailed = true;
+    }
+    pageLoading = false;
+    // New items in earlier groups can shift the visible rows down.
+    const top = list.getBoundingClientRect().top;
+    const anchor = state.listView === 'groups' && Array.from(list.querySelectorAll('.note-item, .note-group-header'))
+        .find(row => row.getBoundingClientRect().bottom > top && row.getClientRects().length);
+    const offset = anchor && anchor.getBoundingClientRect().top;
+    renderNotesList(searchTerm);
+    if (anchor) {
+        const selector = anchor.dataset.noteId
+            ? `[data-note-id="${CSS.escape(anchor.dataset.noteId)}"]`
+            : `.note-group-header[data-group="${CSS.escape(anchor.dataset.group)}"]`;
+        const row = list.querySelector(selector);
+        if (row) list.scrollTop += row.getBoundingClientRect().top - offset;
+    }
+}
+
 export function renderNotesList(searchTerm = '') {
     const notesList = document.getElementById('notesList');
     if (!notesList) return;
 
+    pageObserver?.disconnect();
     const normalizedSearchTerm = (searchTerm || '').trim();
     const filteredView = hasServerFilters(normalizedSearchTerm);
     if (notesList) {
@@ -373,18 +451,16 @@ export function renderNotesList(searchTerm = '') {
         ? (Array.isArray(state.searchResults) ? state.searchResults : [])
         : state.notes;
 
-    if (filteredNotes.length === 0) {
+    if (!filteredNotes.length && !(filteredView ? state.searchCursor : state.notesCursor)) {
         notesList.innerHTML = '<div class="empty-state wp-empty"><p>No notes found</p></div>';
         return;
     }
 
-    const isMobile = window.innerWidth <= 768;
-    const notesToShow = isMobile && !filteredView ? filteredNotes.slice(0, 20) : filteredNotes;
-
     if (state.listView === 'all') {
-        const sorted = sortNotesByPinnedAndUpdated(notesToShow);
+        const sorted = sortNotesByPinnedAndUpdated(filteredNotes);
         const itemsHtml = sorted.map(note => noteItemHtml(note, note.title || 'Untitled')).join('');
         notesList.innerHTML = `<div class="notes-list-flat">${itemsHtml}</div>`;
+        renderPageButton(notesList, filteredView);
         return;
     }
 
@@ -392,7 +468,7 @@ export function renderNotesList(searchTerm = '') {
     const groups = new Map();
     const defaultGroup = 'Other';
 
-    notesToShow.forEach(note => {
+    filteredNotes.forEach(note => {
         const rawTitle = (note.title || 'Untitled').trim();
         const dotIndex = rawTitle.indexOf('.');
         const groupName = dotIndex > 0 ? rawTitle.slice(0, dotIndex).trim() || defaultGroup : defaultGroup;
@@ -422,6 +498,7 @@ export function renderNotesList(searchTerm = '') {
         `;
     }).join('');
 
+    renderPageButton(notesList, filteredView);
     notesList.querySelectorAll('.note-group-header').forEach(button => {
         button.addEventListener('click', () => {
             const groupName = button.dataset.group;
@@ -473,23 +550,20 @@ export function setupListViewTabs() {
 }
 
 export async function refreshNotesView() {
+    resetPageRequest();
     const searchTerm = currentSearchTerm();
     const tags = getActiveTagFilters();
     state.searchTerm = searchTerm;
 
     if (!searchTerm && !tags.length) {
-        notesQuerySequence += 1;
-        if (notesQueryController) notesQueryController.abort();
-        notesQueryController = null;
         state.searchResults = null;
-        state.searchHasMore = false;
+        state.searchCursor = null;
         state.isNotesQueryLoading = false;
         renderNotesList('');
         return;
     }
 
-    const requestSequence = ++notesQuerySequence;
-    if (notesQueryController) notesQueryController.abort();
+    const requestSequence = notesQuerySequence;
     notesQueryController = new AbortController();
     state.isNotesQueryLoading = true;
     renderNotesList(searchTerm);
@@ -503,13 +577,13 @@ export async function refreshNotesView() {
         if (requestSequence !== notesQuerySequence) return;
 
         state.searchResults = sortNotesByPinnedAndUpdated(data.notes);
-        state.searchHasMore = data.hasMore;
+        state.searchCursor = data.nextCursor;
         state.isNotesQueryLoading = false;
         renderNotesList(searchTerm);
     } catch (error) {
         if (error?.name === 'AbortError' || requestSequence !== notesQuerySequence) return;
         state.searchResults = [];
-        state.searchHasMore = false;
+        state.searchCursor = null;
         state.isNotesQueryLoading = false;
         console.error('Error searching notes:', error);
         const notesList = document.getElementById('notesList');
@@ -524,9 +598,7 @@ export function filterNotes(e) {
     state.searchTerm = String(searchTerm).trim();
     applySearchHighlights(state.searchTerm);
     clearTimeout(notesQueryTimerId);
-    notesQuerySequence += 1;
-    if (notesQueryController) notesQueryController.abort();
-    notesQueryController = null;
+    resetPageRequest();
 
     if (!hasServerFilters(state.searchTerm)) {
         refreshNotesView();
@@ -600,7 +672,6 @@ export async function selectNote(hashId, { highlightTerm = '' } = {}) {
             `Last updated: ${updatedAt.toLocaleString()}`;
         updateLastSavedTime(updatedAt);
         renderInspector();
-        renderSidebarTagFilters();
         syncCurrentNoteToUrl(targetHashId);
         renderNotesList(currentSearchTerm());
 
@@ -656,6 +727,7 @@ export async function togglePinnedForCurrentNote() {
         updatePinButtons(normalizedNote);
         state.savedTitle = normalizedNote.title || '';
         state.savedContent = normalizedNote.content || '';
+        updateTagsAfterSave(normalizedNote);
         setSavedTags(normalizedNote.tags || []);
         setCurrentTags(normalizedNote.tags || []);
         state.originalVersion = normalizedNote.version != null ? Number(normalizedNote.version) : null;
@@ -664,7 +736,6 @@ export async function togglePinnedForCurrentNote() {
         document.getElementById('noteMeta').textContent = `Last updated: ${updatedAt.toLocaleString()}`;
         updateLastSavedTime(updatedAt);
         renderInspector();
-        renderSidebarTagFilters();
         renderNotesList(document.getElementById('searchInput').value);
     } catch (error) {
         console.error('Error toggling pin state:', error);
@@ -761,7 +832,6 @@ export async function deleteNote() {
         syncCurrentNoteToUrl('');
         updateUnsavedIndicator();
         renderInspector();
-        renderSidebarTagFilters();
         renderNotesList(document.getElementById('searchInput').value);
 
         const firstVisibleNote = hasServerFilters()
@@ -796,6 +866,7 @@ export async function deleteNote() {
             state.publicDefaultHashId = result.public_default_hash_id ?? null;
         }
 
+        resetPageRequest();
         // Remove from local array
         state.notes = state.notes.filter(n => n.hash_id !== noteToDelete.hash_id);
         if (Array.isArray(state.searchResults)) {
@@ -821,7 +892,7 @@ export async function deleteNote() {
         updateUnsavedIndicator();
         renderInspector();
         
-        renderSidebarTagFilters();
+        if (noteToDelete.tags?.length) void refreshAvailableTags();
         if (hasServerFilters()) {
             await refreshNotesView();
         } else {
@@ -887,7 +958,7 @@ export async function refreshCurrentNote() {
             updateLastSavedTime(updatedAt);
             renderInspector();
             
-            renderSidebarTagFilters();
+            void refreshAvailableTags();
             renderNotesList(document.getElementById('searchInput').value);
         }
     } catch (error) {

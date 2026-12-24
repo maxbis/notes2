@@ -29,7 +29,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 ## Flow/Behavior
 
 1. App startup calls `loadNotes()`.
-   - The frontend requests up to 100 metadata summaries from `api.php?view=list`.
+   - The frontend requests up to 100 metadata summaries per page on desktop and 20 on mobile from `api.php?view=list`.
    - Sidebar state omits complete note content and stores server-generated previews.
    - Summaries are normalized so missing tags become `[]` and pin flags become `0` or `1`.
    - Summaries are sorted with pinned notes first and then by `updated_at` descending.
@@ -103,9 +103,12 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
   - the stale response is ignored
   - it cannot replace the editor or sidebar state selected by the newer action
 
-- When the metadata endpoint reports more than 100 available summaries:
-  - `notesHasMore` or `searchHasMore` records that more results exist
-  - pagination remains a separate follow-up; the current sidebar shows the first 100
+- When the API returns a continuation cursor, the sidebar shows a **Load more notes** button.
+  - An intersection observer loads the next page within 160 pixels of the bottom. The button also works without observer support.
+  - The base list and filtered list keep separate cursors. Changing filters cancels pending requests and starts a fresh filtered list.
+  - Pages merge by hash ID. Grouped mode preserves the visible row when earlier groups grow.
+  - When a request fails, the sidebar keeps loaded notes and offers a manual retry.
+  - Loaded summaries stay in memory. Sidebar tag counts come from a separate collection-wide request that runs in parallel with the first page.
 
 ## Related Files
 

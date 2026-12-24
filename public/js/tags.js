@@ -1,4 +1,5 @@
-import state from './state.js';
+import state, { API_ENDPOINT } from './state.js';
+import { readJsonResponse } from './api.js';
 import { escapeHtml } from './utils.js';
 
 const MAX_TAG_LENGTH = 64;
@@ -90,19 +91,47 @@ export function noteMatchesActiveTags(note) {
     return filters.every(tag => tags.includes(tag));
 }
 
-export function getAllAvailableTags(notes = state.notes) {
-    const metadata = new Map();
-    for (const note of Array.isArray(notes) ? notes : []) {
-        const updatedAt = note?.updated_at ? new Date(note.updated_at).getTime() : 0;
-        for (const tag of normalizeTagList(note?.tags || [])) {
-            const current = metadata.get(tag) || { count: 0, lastUsedAt: 0 };
-            current.count += 1;
-            current.lastUsedAt = Math.max(current.lastUsedAt, Number.isFinite(updatedAt) ? updatedAt : 0);
-            metadata.set(tag, current);
+let tagRequest = null;
+let tagLoadFailed = false;
+
+export async function refreshAvailableTags() {
+    tagRequest?.abort();
+    const request = new AbortController();
+    tagRequest = request;
+    try {
+        const response = await fetch(`${API_ENDPOINT}?view=tags`, { signal: request.signal });
+        const data = await readJsonResponse(response, 'availableTags');
+        if (request.signal.aborted) return;
+        if (!response.ok || !Array.isArray(data?.tags)) {
+            throw new Error(data?.error || 'Invalid tag list');
+        }
+        state.availableTags = data.tags.map(item => ({
+            tag: item.tag,
+            count: item.count,
+            lastUsedAt: item.last_used
+        }));
+        tagLoadFailed = false;
+    } catch (error) {
+        if (request.signal.aborted) return;
+        tagLoadFailed = true;
+        console.error('Error loading tags:', error);
+    }
+    renderSidebarTagFilters();
+}
+
+// Content-only autosaves change recency but do not require a new aggregate query.
+export function updateTagsAfterSave(note, forceRefresh = false) {
+    if (forceRefresh || !tagsEqual(state.savedTags, note.tags)) {
+        void refreshAvailableTags();
+        return;
+    }
+    if (!state.savedTags.length) return;
+    for (const item of state.availableTags) {
+        if (state.savedTags.includes(item.tag) && note.updated_at > item.lastUsedAt) {
+            item.lastUsedAt = note.updated_at;
         }
     }
-    return Array.from(metadata.entries())
-        .map(([tag, value]) => ({ tag, count: value.count, lastUsedAt: value.lastUsedAt }));
+    renderSidebarTagFilters();
 }
 
 function rankSidebarTags(tags, active) {
@@ -110,7 +139,7 @@ function rankSidebarTags(tags, active) {
         const leftActive = active.includes(left.tag);
         const rightActive = active.includes(right.tag);
         if (leftActive !== rightActive) return leftActive ? -1 : 1;
-        if (right.lastUsedAt !== left.lastUsedAt) return right.lastUsedAt - left.lastUsedAt;
+        if (right.lastUsedAt !== left.lastUsedAt) return right.lastUsedAt.localeCompare(left.lastUsedAt);
         if (right.count !== left.count) return right.count - left.count;
         return left.tag.localeCompare(right.tag);
     });
@@ -148,10 +177,14 @@ export function renderSidebarTagFilters() {
     if (!container) return;
 
     const active = getActiveTagFilters();
-    const allTags = rankSidebarTags(getAllAvailableTags(), active);
+    // Keep a selected filter removable even after its final note loses that tag.
+    const missing = active.filter(tag => !state.availableTags.some(item => item.tag === tag));
+    const allTags = rankSidebarTags([
+        ...state.availableTags,
+        ...missing.map(tag => ({ tag, count: 0, lastUsedAt: '' }))
+    ], active);
 
-    if (!allTags.length) {
-        state.activeTagFilters = [];
+    if (!allTags.length && !tagLoadFailed) {
         state.showAllSidebarTags = false;
         container.innerHTML = '';
         container.hidden = true;
@@ -186,6 +219,7 @@ export function renderSidebarTagFilters() {
         <div class="tag-filter-header">
             <span class="tag-filter-title">Tags</span>
             <div class="tag-filter-actions">
+                ${tagLoadFailed ? '<button type="button" class="tag-filter-more" id="retryTagsBtn">Retry loading tags</button>' : ''}
                 ${moreButton}
                 ${clearButton}
             </div>
@@ -200,6 +234,7 @@ export function renderSidebarTagFilters() {
         </div>
     `;
 
+    container.querySelector('#retryTagsBtn')?.addEventListener('click', refreshAvailableTags);
     container.querySelectorAll('.tag-chip.sidebar').forEach(button => {
         button.addEventListener('click', () => {
             toggleActiveTagFilter(button.dataset.tag || '');

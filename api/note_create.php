@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/note_preview.php';
+
 // Shared note creation used by both the browser API and the Bearer-token API.
 
 if (!function_exists('__notes_db_fail')) {
@@ -55,14 +57,15 @@ function create_note(mysqli $conn, array $data, bool $attachTags = true): array
     $isPinned = normalize_note_pinned($data['is_pinned'] ?? 0);
     $content = sanitize_note_html($content, $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS);
 
+    $preview = notes_list_preview($content);
     $stmt = $conn->prepare(
-        "INSERT INTO notes (hash_id, title, content, is_pinned) VALUES (?, ?, ?, ?)\n"
+        "INSERT INTO notes (hash_id, title, content, preview, is_pinned) VALUES (?, ?, ?, ?, ?)\n"
         . "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)"
     );
     if (!$stmt) {
         throw new NotesNoteStorageException('Could not prepare note insert.');
     }
-    $stmt->bind_param('sssi', $hashId, $title, $content, $isPinned);
+    $stmt->bind_param('ssssi', $hashId, $title, $content, $preview, $isPinned);
     if (!$stmt->execute()) {
         throw new NotesNoteStorageException('Could not insert note.');
     }

@@ -28,9 +28,9 @@ if (!function_exists('normalize_note_pinned')) {
     require_once __DIR__ . '/../pin_helper.php';
 }
 
+require_once __DIR__ . '/../note_preview.php';
+
 function handle_put(mysqli $conn): void {
-    global $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS;
-    
     // Update existing note or settings (e.g. public_default_hash_id)
     $data = json_decode(file_get_contents('php://input'), true);
     if (!is_array($data) && json_last_error() !== JSON_ERROR_NONE) {
@@ -156,12 +156,19 @@ function handle_put(mysqli $conn): void {
         echo json_encode($note, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         return;
     }
+    update_note_content($conn, $data);
+}
+
+function update_note_content(mysqli $conn, array $data): void {
+    global $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS;
+
     $hash_id = $data['hash_id'];
     $title = $data['title'] ?? '';
     $content = $data['content'] ?? '';
     $tags = normalize_note_tags($data['tags'] ?? []);
     $content = sanitize_note_html($content, $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS);
 
+    $preview = notes_list_preview($content);
     $expected_version = isset($data['expected_version']) ? (int)$data['expected_version'] : null;
     $forceOverwrite = isset($data['force_overwrite']) && $data['force_overwrite'];
     
@@ -188,9 +195,9 @@ function handle_put(mysqli $conn): void {
 
     if (!$forceOverwrite) {
         // Optimistic lock update: only update if the version matches expected_version
-        $stmt = $conn->prepare("UPDATE notes SET title = ?, content = ?, is_pinned = ?, version = version + 1 WHERE hash_id = ? AND version = ?");
+        $stmt = $conn->prepare("UPDATE notes SET title = ?, content = ?, preview = ?, is_pinned = ?, version = version + 1 WHERE hash_id = ? AND version = ?");
         if (!$stmt) __notes_db_fail($conn, 'prepare: optimistic update');
-        $stmt->bind_param("ssisi", $title, $content, $isPinned, $hash_id, $expected_version);
+        $stmt->bind_param("sssisi", $title, $content, $preview, $isPinned, $hash_id, $expected_version);
 
         if (!$stmt->execute()) {
             __notes_db_fail($conn, 'execute: optimistic update');
@@ -222,17 +229,18 @@ function handle_put(mysqli $conn): void {
             $copy_title = ($serverNote['title'] ?? '') . ' (version overwritten)';
             $copy_content = $serverNote['content'] ?? '';
 
-            $stmtCopy = $conn->prepare("INSERT INTO notes (hash_id, title, content, version) VALUES (?, ?, ?, 1)");
+            $copy_preview = notes_list_preview($copy_content);
+            $stmtCopy = $conn->prepare("INSERT INTO notes (hash_id, title, content, preview, version) VALUES (?, ?, ?, ?, 1)");
             if (!$stmtCopy) __notes_db_fail($conn, 'prepare: insert overwrite copy');
-            $stmtCopy->bind_param("sss", $copy_hash_id, $copy_title, $copy_content);
+            $stmtCopy->bind_param("ssss", $copy_hash_id, $copy_title, $copy_content, $copy_preview);
             if (!$stmtCopy->execute()) __notes_db_fail($conn, 'execute: insert overwrite copy');
             replace_note_tags($conn, (int)$conn->insert_id, $serverTags);
         }
 
         // Overwrite the original note unconditionally (but still bump version)
-        $stmt = $conn->prepare("UPDATE notes SET title = ?, content = ?, is_pinned = ?, version = version + 1 WHERE hash_id = ?");
+        $stmt = $conn->prepare("UPDATE notes SET title = ?, content = ?, preview = ?, is_pinned = ?, version = version + 1 WHERE hash_id = ?");
         if (!$stmt) __notes_db_fail($conn, 'prepare: force overwrite update');
-        $stmt->bind_param("ssis", $title, $content, $isPinned, $hash_id);
+        $stmt->bind_param("sssis", $title, $content, $preview, $isPinned, $hash_id);
 
         if (!$stmt->execute()) {
             __notes_db_fail($conn, 'execute: force overwrite update');

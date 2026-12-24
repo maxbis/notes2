@@ -35,8 +35,10 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - shutdown and exception handling convert fatals into JSON payloads
    - config, database helpers, sanitization config, and utility functions are loaded before dispatch
 
-2. `GET` supports legacy full-list and single-note modes.
-   - Without `id`, the API returns all notes plus `public_default_hash_id`
+2. `GET` supports full-list, tag and single-note modes.
+   - `GET api.php?view=tags` returns a `tags` array with one entry per tag across the entire collection. Each entry contains `tag`, integer `count` and `last_used` (the latest update timestamp of a note with that tag).
+   - Tag totals ignore search terms, filters and pagination. The response includes no note content. An empty collection returns `{"tags":[]}`.
+   - Without `id` or `view`, the API returns all notes plus `public_default_hash_id`
    - With `id`, the API returns one note by `hash_id`
    - With `fields=version,updated_at`, the API returns only freshness data for the selected note
 
@@ -46,14 +48,19 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - `limit` defaults to 50 and accepts values from 1 through 100
    - `q` performs a case-insensitive substring search across title, complete HTML content, and tags
    - `tags` accepts a comma-separated value or a query-string array and requires every selected tag to match
-   - results sort pinned notes first, then by most recently updated
-   - `has_more` reports whether the bounded result has additional matches
+   - results sort by pin flag, update time and numeric ID, all descending
+   - when `has_more` is true, send the opaque `next_cursor` as the URL-encoded `cursor` parameter with the same search and tag filters
+   - the final page returns `next_cursor: null`. Malformed cursors return HTTP 400.
+   - the cursor stores the last returned sort key, so deleting that note does not invalidate the next page. Changes that move notes ahead of the cursor may require refreshing the list.
+   - `schema.sql` includes the optional `idx_notes_list` index for this ordering
    - the legacy no-parameter response remains unchanged for frontend compatibility
 
-4. Metadata list previews are generated server-side.
-   - the API reads only an initial bounded content excerpt for preview generation
-   - block-level HTML is converted to spacing, tags are stripped, entities are decoded, and whitespace is normalized
-   - previews are limited to 160 characters
+4. Sidebar previews are stored in `notes.preview`.
+   - Browser and external creates, versioned updates and forced saves generate previews from the complete sanitized HTML in the same statement that stores the content. Conflict copies use the previous server HTML.
+   - The shared helper separates blocks, strips tags, decodes entities and normalizes whitespace. It keeps up to 160 characters and adds an ellipsis when truncated.
+   - List requests return the stored text. Only rows with a null preview need a temporary conversion while the backfill runs. An empty string is a completed preview.
+   - Searches with `snippets=match` and a query generate contextual snippets from the full content.
+   - Follow the [preview migration procedure](../scripts/backfill-note-previews.md) before using the updated API.
 
 5. `POST` creates notes.
    - request JSON can contain `title`, `content`, `tags`, and `is_pinned`
