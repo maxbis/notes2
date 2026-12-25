@@ -50,8 +50,8 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 
 4. Editing changes local dirty state.
    - Title, rich-text content, HTML mode content, and tag edits all call `trackChanges()`.
-   - Dirty state compares the current draft with `savedTitle`, `savedContent`, and `savedTags`.
-   - New notes are only considered dirty when they contain meaningful content.
+   - The editor marks edits immediately. After 400 ms of inactivity or on an earlier save, it compares the draft with `savedTitle`, `savedContent`, and `savedTags`.
+   - The check clears the dirty flag for empty drafts and unchanged notes.
 
 5. Saves are queued.
    - `saveNote()` coalesces overlapping save requests into a single queue runner.

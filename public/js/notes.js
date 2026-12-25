@@ -618,7 +618,7 @@ export async function selectNote(hashId, { highlightTerm = '' } = {}) {
 
     const requestSequence = ++noteSelectionSequence;
     if (state.hasUnsavedChanges) {
-        await saveNote(false);
+        if (!await saveNote(false) || state.hasUnsavedChanges) return;
     }
     if (requestSequence !== noteSelectionSequence) return;
 
@@ -704,7 +704,7 @@ export async function togglePinnedForCurrentNote() {
     if (!state.currentNote?.hash_id) return;
 
     if (state.hasUnsavedChanges) {
-        await saveNote(false);
+        if (!await saveNote(false) || state.hasUnsavedChanges) return;
         if (!state.currentNote?.hash_id) return;
     }
 
@@ -750,7 +750,7 @@ export async function createNewNote() {
 
     // Save current note if there are unsaved changes
     if (state.hasUnsavedChanges) {
-        await saveNote(false);
+        if (!await saveNote(false) || state.hasUnsavedChanges) return;
     }
     if (requestSequence !== noteSelectionSequence) return;
 

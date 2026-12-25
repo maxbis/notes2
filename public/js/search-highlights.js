@@ -85,8 +85,11 @@ export function applySearchHighlights(searchTerm, { scrollToFirst = false } = {}
 export function getEditorHtmlWithoutSearchHighlights(editor) {
     if (!editor) return '';
 
+    const selector = `mark[${SEARCH_HIGHLIGHT_ATTRIBUTE}]`;
+    if (!editor.querySelector(selector)) return editor.innerHTML;
+
     const clone = editor.cloneNode(true);
-    clone.querySelectorAll(`mark[${SEARCH_HIGHLIGHT_ATTRIBUTE}]`).forEach((mark) => {
+    clone.querySelectorAll(selector).forEach((mark) => {
         mark.replaceWith(...mark.childNodes);
     });
     return clone.innerHTML;

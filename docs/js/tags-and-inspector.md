@@ -39,12 +39,12 @@ Document how tags are normalized and edited, how tag-based filtering works, and 
    - each tag tracks usage count and latest usage time
    - active tags are ranked above inactive tags
    - active filters are sent to the server and require every selected tag to match
-5. The inspector parses the current editor HTML to compute:
+5. The inspector skips metrics while hidden and refreshes when visible again. It reuses metrics for unchanged HTML. For changed HTML it computes the following.
    - word count
    - character count
    - estimated reading time
    - heading outline for `h1`, `h2`, and `h3`
-6. Outline items scroll the editor to the corresponding heading by assigning temporary heading IDs into the live DOM.
+6. Clicking an outline item finds the corresponding heading by position and scrolls to it without adding attributes to the note.
 7. Indicators reflect save state.
    - the unsaved indicator becomes clickable when there are pending changes
    - the last-saved label changes format for mobile and desktop layouts

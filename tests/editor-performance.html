@@ -1,0 +1,110 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Editor performance regression checks</title>
+<pre id="results"></pre>
+<div hidden>
+    <input id="noteTitle" value="Test">
+    <div id="noteContent" contenteditable="true"></div>
+    <div id="noteInspectorEmpty"></div><div id="noteInspectorContent"></div>
+    <div id="noteInspectorOutline"></div><span id="inspectorWordCount"></span>
+    <span id="noteMeta"></span><input id="searchInput">
+</div>
+<script type="module">
+// Serve the repository locally and open /tests/editor-performance.html.
+// Only the editor modules are loaded. All note requests use synthetic data.
+const results = document.querySelector('#results');
+function check(condition, message) {
+    if (!condition) throw new Error(message);
+    results.textContent += 'PASS ' + message + '\n';
+}
+try {
+    const layout = Object.assign(new EventTarget(), { matches: true });
+    window.matchMedia = query => query.includes('1280px') ? layout : { matches: false };
+    const { default: state } = await import('../public/js/state.js');
+    const { initSave, trackChanges, saveNote } = await import('../public/js/save.js');
+    const { initNotes, selectNote } = await import('../public/js/notes.js');
+    const { watchInspectorVisibility } = await import('../public/js/inspector.js');
+    const { getEditorHtml } = await import('../public/js/editor.js');
+    initSave({ refreshNotesView() {} });
+    initNotes({ saveNote });
+    watchInspectorVisibility();
+
+    const editor = document.querySelector('#noteContent');
+    editor.addEventListener('input', trackChanges);
+    const type = () => editor.dispatchEvent(new Event('input'));
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const note = { hash_id: 'a', title: 'Test', version: 1, updated_at: new Date().toISOString(),
+        content: '<h2>Heading</h2>' + '<p>one two three four five</p>'.repeat(1000), tags: [] };
+    editor.innerHTML = note.content;
+    Object.assign(state, { currentNote: note, savedTitle: note.title, savedContent: note.content, originalVersion: 1 });
+    let reads = 0, clones = 0, parses = 0;
+    const html = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+    Object.defineProperty(editor, 'innerHTML', { ...html, get() { reads++; return html.get.call(this); } });
+    editor.cloneNode = deep => { clones++; return Node.prototype.cloneNode.call(editor, deep); };
+    const parse = DOMParser.prototype.parseFromString;
+    DOMParser.prototype.parseFromString = function (...args) { parses++; return parse.apply(this, args); };
+    const requests = [];
+    window.fetch = async (url, options) => {
+        requests.push(options.method || 'GET');
+        return Response.json(options.body
+            ? { ...note, ...JSON.parse(options.body), version: 2 }
+            : { ...note, hash_id: 'b', content: '<p>Next</p>' });
+    };
+
+    for (let i = 0; i < 100; i++) {
+        editor.lastChild.firstChild.appendData('x');
+        type();
+    }
+    check(state.hasUnsavedChanges && !reads && !clones && !parses, '100 inputs mark dirty immediately without serialization, cloning or parsing');
+    await wait(500);
+    check(reads === 1 && parses === 1 && !clones && !requests.length, 'One shared snapshot and one metrics parse after the pause');
+    check(!editor.querySelector('[data-inspector-heading-id]'), 'Outline does not mutate the editor');
+    await wait(3650);
+    check(requests.join() === 'PUT' && reads === 2 && parses === 1 && !clones && !state.hasUnsavedChanges,
+        'Four-second autosave uses one fresh read and cached metrics');
+    editor.innerHTML = '<p>Temporary</p>';
+    type();
+    editor.innerHTML = state.savedContent;
+    type();
+    await wait(500);
+    check(!state.hasUnsavedChanges && requests.length === 1, 'Undo clears dirty state without a write');
+
+    layout.matches = false;
+    editor.innerHTML = '<p>Hidden inspector</p>';
+    type();
+    await wait(500);
+    check(parses === 1, 'Hidden inspector skips parsing');
+    layout.matches = true;
+    layout.dispatchEvent(new Event('change'));
+    check(parses === 2 && document.querySelector('#inspectorWordCount').textContent === '2', 'Showing the inspector refreshes statistics');
+    editor.innerHTML = '<p><mark data-notes-search-highlight>Hit</mark></p>';
+    check(getEditorHtml() === '<p>Hit</p>' && editor.querySelector('mark'), 'Fallback search highlights are excluded without changing visible content');
+    type();
+    await selectNote('b');
+    check(requests.join() === 'PUT,PUT,GET' && state.currentNote.hash_id === 'b', 'Navigation flushes edits before the debounce expires');
+
+    let finish;
+    window.fetch = (_, options) => new Promise(resolve => {
+        finish = () => resolve(Response.json({ ...note, ...JSON.parse(options.body), version: 3 }));
+    });
+    editor.innerHTML = '<p>First</p>';
+    type();
+    const saving = saveNote(false);
+    editor.innerHTML = '<p>Later</p>';
+    state.currentTags = ['later'];
+    type();
+    finish();
+    await saving;
+    check(state.hasUnsavedChanges && state.currentTags[0] === 'later' && state.savedContent === '<p>First</p>',
+        'Delayed response preserves newer edits and tags');
+    window.alert = () => {};
+    window.fetch = async () => Response.json({ error: 'Test failure' }, { status: 500 });
+    await selectNote('a');
+    check(state.currentNote.hash_id === 'b' && state.hasUnsavedChanges && editor.textContent === 'Later',
+        'Failed save keeps the current draft open');
+    clearTimeout(state.autoSaveTimer);
+    results.textContent += 'All checks passed.';
+} catch (error) {
+    results.textContent += 'FAIL ' + error.stack;
+}
+</script>

@@ -29,6 +29,8 @@ const state = {
     
     // Auto-save timer
     autoSaveTimer: null,
+    changeCheckTimer: null,
+    editRevision: 0,
     
     // Save queue state: prevents overlapping saves that could cause self-conflicts via optimistic locking.
     // The queue ensures only one save operation runs at a time, with subsequent saves queued and coalesced.

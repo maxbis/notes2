@@ -1,6 +1,5 @@
 import state from './state.js';
-import { getEditorHtml } from './editor.js';
-import { getCurrentTags } from './tags.js';
+import { readDraft } from './draft.js';
 import { getNoteSharingStatus, SHARING_STATUS } from './sharing-state.js';
 
 function escapeHtml(value) {
@@ -56,31 +55,6 @@ function formatDateTime(value) {
     });
 }
 
-function getCurrentDraftState() {
-    const title = document.getElementById('noteTitle')?.value.trim() || '';
-    const html = getEditorHtml() || '';
-    return {
-        title,
-        html,
-        tags: getCurrentTags()
-    };
-}
-
-function syncHeadingTargets() {
-    const noteContent = document.getElementById('noteContent');
-    if (!noteContent) return [];
-
-    return Array.from(noteContent.querySelectorAll('h1, h2, h3')).map((heading, index) => {
-        const targetId = `inspector-heading-${index}`;
-        heading.dataset.inspectorHeadingId = targetId;
-        return {
-            id: targetId,
-            level: heading.tagName.toUpperCase(),
-            text: (heading.textContent || '').replace(/\s+/g, ' ').trim() || `Section ${index + 1}`
-        };
-    });
-}
-
 function renderTags(tags) {
     const tagsEl = document.getElementById('noteInspectorTags');
     if (!tagsEl) return;
@@ -99,15 +73,14 @@ function renderOutline(headings) {
     const outlineEl = document.getElementById('noteInspectorOutline');
     if (!outlineEl) return;
 
-    syncHeadingTargets();
     if (!headings.length) {
         outlineEl.innerHTML = '<div class="inspector-outline-empty">No headings in this note yet.</div>';
         return;
     }
 
     outlineEl.innerHTML = headings
-        .map(({ id, level, text }) => `
-            <button type="button" class="inspector-outline-item" data-heading-id="${id}">
+        .map(({ index, level, text }) => `
+            <button type="button" class="inspector-outline-item" data-heading-index="${index}">
                 <span class="inspector-outline-level">${level}</span>
                 <span class="inspector-outline-text">${escapeHtml(text)}</span>
             </button>
@@ -116,8 +89,8 @@ function renderOutline(headings) {
 
     outlineEl.querySelectorAll('.inspector-outline-item').forEach((button) => {
         button.addEventListener('click', () => {
-            const targetId = button.dataset.headingId;
-            const target = document.querySelector(`[data-inspector-heading-id="${targetId}"]`);
+            const headings = document.getElementById('noteContent')?.querySelectorAll('h1, h2, h3');
+            const target = headings?.[Number(button.dataset.headingIndex)];
             if (!(target instanceof HTMLElement)) return;
             target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
@@ -151,18 +124,53 @@ function renderSharingStatus() {
     });
 }
 
-export function renderInspector() {
+export function renderSaveStatus() {
+    const hasNote = Boolean(state.currentNote);
+    const statusText = state.isIndicatorSaveInProgress
+        ? 'Saving…'
+        : state.hasUnsavedChanges
+            ? 'Unsaved changes'
+            : hasNote
+                ? 'Saved'
+                : 'Draft';
+
+    const stateEl = document.getElementById('inspectorNoteState');
+    if (stateEl) {
+        stateEl.textContent = statusText;
+        stateEl.classList.toggle('unsaved', state.hasUnsavedChanges && !state.isIndicatorSaveInProgress);
+        stateEl.classList.toggle('saving', state.isIndicatorSaveInProgress);
+    }
+}
+
+// Keep this breakpoint in sync with .inspector-panel in style.css.
+const inspectorLayout = window.matchMedia('(min-width: 1280px)');
+export function watchInspectorVisibility() {
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && inspectorLayout.matches) renderInspector();
+    });
+    inspectorLayout.addEventListener('change', () => {
+        if (inspectorLayout.matches) renderInspector();
+    });
+}
+
+let lastHtml;
+let metrics;
+export function renderInspector(snapshot) {
+    renderSharingStatus();
+    if (!inspectorLayout.matches || document.hidden) return;
     const emptyEl = document.getElementById('noteInspectorEmpty');
     const contentEl = document.getElementById('noteInspectorContent');
     if (!emptyEl || !contentEl) return;
 
-    const draft = getCurrentDraftState();
-    const metrics = parseHtmlMetrics(draft.html);
+    const draft = snapshot ?? readDraft();
+    if (draft.html !== lastHtml) {
+        metrics = parseHtmlMetrics(draft.html);
+        lastHtml = draft.html;
+    }
     const hasNote = Boolean(state.currentNote);
     const htmlTrimmed = draft.html.replace(/\s+/g, ' ').trim();
     const isBlankDraft = !hasNote && htmlTrimmed === '<p>empty note</p>' && !draft.title && !draft.tags.length;
     const hasDraftContent = !isBlankDraft && Boolean(draft.title || metrics.wordCount || draft.tags.length);
-    renderSharingStatus();
 
     if (!hasNote && !hasDraftContent) {
         emptyEl.hidden = false;
@@ -177,14 +185,6 @@ export function renderInspector() {
     const createdAt = state.currentNote?.created_at || '';
     const version = state.currentNote?.version != null ? String(state.currentNote.version) : 'Draft';
     const isPinned = Number(state.currentNote?.is_pinned) === 1;
-    const statusText = state.isIndicatorSaveInProgress
-        ? 'Saving…'
-        : state.hasUnsavedChanges
-            ? 'Unsaved changes'
-            : hasNote
-                ? 'Saved'
-                : 'Draft';
-
     setText('inspectorWordCount', String(metrics.wordCount));
     setText('inspectorReadingTime', `${metrics.readingMinutes} min`);
     setText('inspectorCharCount', String(metrics.charCount));
@@ -193,19 +193,11 @@ export function renderInspector() {
     setText('inspectorUpdatedAt', formatDateTime(updatedAt));
     setText('inspectorVersion', version);
 
-    const stateEl = document.getElementById('inspectorNoteState');
-    if (stateEl) {
-        stateEl.textContent = statusText;
-        stateEl.classList.toggle('unsaved', state.hasUnsavedChanges && !state.isIndicatorSaveInProgress);
-        stateEl.classList.toggle('saving', state.isIndicatorSaveInProgress);
-    }
+    renderSaveStatus();
 
     const pinBadge = document.getElementById('inspectorPinBadge');
     if (pinBadge) pinBadge.hidden = !isPinned;
 
     renderTags(draft.tags);
-    renderOutline(metrics.headings.map((heading) => ({
-        ...heading,
-        id: `inspector-heading-${heading.index}`
-    })));
+    renderOutline(metrics.headings);
 }

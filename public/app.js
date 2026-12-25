@@ -1,11 +1,11 @@
 // Main application entry point
-import state, { AUTO_SAVE_DELAY_MS } from './js/state.js';
+import state from './js/state.js';
 import { isMobileLayout, getPublicLink, getEditorLink, hasMeaningfulNoteContent } from './js/utils.js';
 import { setHtmlMode, getEditorHtml, formatHtmlModeTextarea } from './js/editor.js';
 import { setupFormattingToolbar, initToolbar } from './js/toolbar.js';
 import { insertDate, insertCheckmark } from './js/insert.js';
 import { initSmartPaste } from './js/smart-paste.js';
-import { saveNote, saveBeforeUnload } from './js/save.js';
+import { saveNote, saveBeforeUnload, trackChanges } from './js/save.js';
 import { loadNotes, renderNotesList, filterNotes, refreshNotesView, selectNote, createNewNote, deleteNote, refreshCurrentNote, initNotes, checkFreshness, setupStaleBannerHandlers, startFreshnessInterval, stopFreshnessInterval, openLastModifiedNote, setupListViewTabs, togglePinnedForCurrentNote } from './js/notes.js';
 import { showModal, showLinkDialog, showConflictDialog, showDeleteConfirmDialog, showShareDialog, showPasteChoiceDialog } from './js/modals.js';
 import { setDefaultPublished, updateNoteSharing } from './js/api.js';
@@ -13,8 +13,8 @@ import { upsertNoteSummary } from './js/note-summary.js';
 import { updateUnsavedIndicator, updateLastSavedTime } from './js/indicators.js';
 import { exportNoteToPdf } from './js/pdf-export.js';
 import { initMarkdownImport, setupMarkdownImport } from './js/markdown-import.js';
-import { getCurrentTags, initTagInput, tagsEqual } from './js/tags.js';
-import { renderInspector } from './js/inspector.js';
+import { getCurrentTags, initTagInput } from './js/tags.js';
+import { renderInspector, watchInspectorVisibility, renderSaveStatus } from './js/inspector.js';
 import { setupTodoInteractions } from './js/todos.js';
 import { initGlobalSearch } from './js/global-search.js';
 
@@ -116,45 +116,13 @@ async function reloadPage() {
 
         clearTimeout(state.autoSaveTimer);
         const didSave = await saveNote(false);
-        if (didSave) {
+        if (didSave && !state.hasUnsavedChanges) {
             window.location.reload();
         }
     } finally {
         if (reloadBtn) {
             reloadBtn.disabled = false;
         }
-    }
-}
-
-function trackChanges() {
-    const title = document.getElementById('noteTitle').value.trim() || '';
-    const content = getEditorHtml();
-    const tags = getCurrentTags();
-    
-    // Check if there are actual changes
-    const titleChanged = title !== state.savedTitle;
-    const contentChanged = content !== state.savedContent;
-    const tagsChanged = !tagsEqual(tags, state.savedTags);
-    
-    // For new notes, only mark as changed if there's actual content
-    if (!state.currentNote) {
-        state.hasUnsavedChanges = hasMeaningfulNoteContent(title, content, tags);
-    } else {
-        state.hasUnsavedChanges = titleChanged || contentChanged || tagsChanged;
-    }
-    
-    // Update unsaved indicator
-    updateUnsavedIndicator();
-    renderInspector();
-    
-    // Reset and start auto-save timer
-    clearTimeout(state.autoSaveTimer);
-    if (state.hasUnsavedChanges) {
-        state.autoSaveTimer = setTimeout(() => {
-            if (state.hasUnsavedChanges) {
-                saveNote(false);
-            }
-        }, AUTO_SAVE_DELAY_MS);
     }
 }
 
@@ -404,13 +372,13 @@ function setupEventListeners() {
             const previouslyFocused = document.activeElement;
             state.isIndicatorSaveInProgress = true;
             clearTimeout(state.autoSaveTimer);
-            renderInspector();
+            renderSaveStatus();
 
             try {
                 await saveNote(true);
             } finally {
                 state.isIndicatorSaveInProgress = false;
-                renderInspector();
+                renderSaveStatus();
                 // Restore focus so caret doesn't "disappear" after clicking the indicator.
                 // Prefer restoring prior focus if it was in the editor; otherwise focus the editor.
                 const restore =
@@ -534,6 +502,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Initialize unsaved indicator state
     updateUnsavedIndicator();
     renderInspector();
+    watchInspectorVisibility();
     // Start freshness check and timer when tab is visible
     if (!document.hidden) {
         checkFreshness();

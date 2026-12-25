@@ -50,15 +50,9 @@ function notes_external_string_length(string $value): int
     return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
 }
 
-function notes_external_note_url(string $hashId): string
+function notes_external_note_url(string $baseUrl, string $hashId): string
 {
-    $serverName = (string) ($_SERVER['SERVER_NAME'] ?? 'localhost');
-    if (preg_match('/^[A-Za-z0-9.-]+$/', $serverName) !== 1) {
-        $serverName = 'localhost';
-    }
-    $port = (int) ($_SERVER['SERVER_PORT'] ?? 443);
-    $portSuffix = $port !== 443 ? ':' . $port : '';
-    return 'https://' . $serverName . $portSuffix . '/app.php?note=' . rawurlencode($hashId);
+    return rtrim($baseUrl, '/') . '/app.php?note=' . rawurlencode($hashId);
 }
 
 function handle_external_notes_request(): void
@@ -157,6 +151,7 @@ function handle_external_notes_request(): void
     }
 
     require_once dirname(__DIR__) . '/config.php';
+    require dirname(__DIR__) . '/app_config.php';
     require_once __DIR__ . '/error_handler.php';
     require_once __DIR__ . '/database.php';
     require_once __DIR__ . '/config.php';
@@ -183,7 +178,7 @@ function handle_external_notes_request(): void
             'id' => (string) $note['hash_id'],
             'title' => $title,
             'group' => $group,
-            'url' => notes_external_note_url((string) $note['hash_id']),
+            'url' => notes_external_note_url($baseUrl, (string) $note['hash_id']),
         ],
     ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 }

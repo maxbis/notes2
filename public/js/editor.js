@@ -157,6 +157,8 @@ function updateHtmlModeToolbar(isHtmlModeActive) {
 const EMPTY_EDITOR_HTML = '<p><br></p>';
 
 export function setEditorHtml(html) {
+    clearTimeout(state.changeCheckTimer);
+    state.changeCheckTimer = null;
     const editor = document.getElementById('noteContent');
     const htmlEl = document.getElementById('noteContentHtml');
     const raw = String(html ?? '').trim();

@@ -13,14 +13,15 @@ declare(strict_types=1);
  * - NOTES_TEST_LOG_FILE (checked to ensure the token was not logged)
  */
 
-$baseUrl = rtrim((string) getenv('NOTES_TEST_BASE_URL'), '/');
+$testBaseUrl = rtrim((string) getenv('NOTES_TEST_BASE_URL'), '/');
 $token = (string) getenv('NOTES_API_TOKEN');
-if ($baseUrl === '' || $token === '') {
+if ($testBaseUrl === '' || $token === '') {
     fwrite(STDERR, "Set NOTES_TEST_BASE_URL and NOTES_API_TOKEN before running this test.\n");
     exit(2);
 }
 
 require_once dirname(__DIR__) . '/config.php';
+require dirname(__DIR__) . '/app_config.php';
 require_once dirname(__DIR__) . '/api/database.php';
 
 /** @return array{status: int, body: string, json: mixed} */
@@ -57,13 +58,13 @@ function assert_true(bool $condition, string $message): void
     echo "PASS: {$message}\n";
 }
 
-function api_request(string $baseUrl, string $token, string $body, ?string $authorization = null): array
+function api_request(string $testBaseUrl, string $token, string $body, ?string $authorization = null): array
 {
     $headers = ['Content-Type: application/json', 'Accept: application/json'];
     if ($authorization !== '') {
         $headers[] = 'Authorization: ' . ($authorization ?? 'Bearer ' . $token);
     }
-    return request($baseUrl . '/api/notes', 'POST', $body, $headers);
+    return request($testBaseUrl . '/api/notes', 'POST', $body, $headers);
 }
 
 $createdHashIds = [];
@@ -73,7 +74,7 @@ try {
     $unique = bin2hex(random_bytes(6));
     $title = 'API integration ' . $unique;
     $content = '<h2>Studievoortgang</h2><p>Alles op schema.</p>';
-    $valid = api_request($baseUrl, $token, json_encode([
+    $valid = api_request($testBaseUrl, $token, json_encode([
         'title' => $title,
         'content_html' => $content,
         'group' => 'ROC',
@@ -84,6 +85,10 @@ try {
     $hashId = (string) ($valid['json']['note']['id'] ?? '');
     assert_true((bool) preg_match('/^[A-Za-z0-9]{22}$/', $hashId), 'the response contains a note ID');
     $createdHashIds[] = $hashId;
+    assert_true(
+        ($valid['json']['note']['url'] ?? null) === rtrim($baseUrl, '/') . '/app.php?note=' . $hashId,
+        'the editor URL uses the configured application base URL'
+    );
 
     $stmt = $conn->prepare('SELECT title, content FROM notes WHERE hash_id = ?');
     $stmt->bind_param('s', $hashId);
@@ -93,16 +98,16 @@ try {
     assert_true($stored['title'] === 'ROC. ' . $title, 'title and group are stored in the existing title-prefix format');
     assert_true($stored['content'] === $content, 'safe HTML content is stored unchanged');
 
-    $missingAuth = api_request($baseUrl, $token, '{}', '');
+    $missingAuth = api_request($testBaseUrl, $token, '{}', '');
     assert_true($missingAuth['status'] === 401, 'a missing Authorization header returns 401');
 
-    $wrongAuth = api_request($baseUrl, $token, '{}', 'Bearer wrong-token');
+    $wrongAuth = api_request($testBaseUrl, $token, '{}', 'Bearer wrong-token');
     assert_true($wrongAuth['status'] === 401, 'a wrong token returns 401');
 
-    $wrongScheme = api_request($baseUrl, $token, '{}', 'Basic ' . base64_encode('user:pass'));
+    $wrongScheme = api_request($testBaseUrl, $token, '{}', 'Basic ' . base64_encode('user:pass'));
     assert_true($wrongScheme['status'] === 401, 'a different authentication scheme returns 401');
 
-    $invalidJson = api_request($baseUrl, $token, '{not-json');
+    $invalidJson = api_request($testBaseUrl, $token, '{not-json');
     assert_true($invalidJson['status'] === 400, 'invalid JSON returns 400');
 
     foreach ([
@@ -111,11 +116,11 @@ try {
         ['title' => 'Title'],
         ['title' => 'Title', 'content_html' => ''],
     ] as $invalidPayload) {
-        $invalid = api_request($baseUrl, $token, json_encode($invalidPayload));
+        $invalid = api_request($testBaseUrl, $token, json_encode($invalidPayload));
         assert_true($invalid['status'] === 400, 'missing or empty required fields return 400');
     }
 
-    $unsafe = api_request($baseUrl, $token, json_encode([
+    $unsafe = api_request($testBaseUrl, $token, json_encode([
         'title' => 'Sanitize ' . $unique,
         'content_html' => '<script>alert(1)</script><p onclick="alert(2)">Safe</p><a href="javascript:alert(3)">link</a>',
     ]));
@@ -135,7 +140,7 @@ try {
         'unsafe HTML elements and attributes are removed'
     );
 
-    $oversized = api_request($baseUrl, $token, json_encode([
+    $oversized = api_request($testBaseUrl, $token, json_encode([
         'title' => 'Too large',
         'content_html' => str_repeat('x', 60001),
     ]));
@@ -145,7 +150,7 @@ try {
         assert_true(!str_contains($response['body'], $token), 'the API token is absent from error responses');
     }
 
-    $get = request($baseUrl . '/api/notes', 'GET');
+    $get = request($testBaseUrl . '/api/notes', 'GET');
     assert_true($get['status'] === 405, 'non-POST methods return 405');
 
     $cookie = (string) getenv('NOTES_TEST_VALIDATION_COOKIE');
@@ -156,14 +161,14 @@ try {
     assert_true($cookie !== '', 'a validation cookie is available for browser API checks');
     $headers = ['Cookie: validation=' . $cookie];
     foreach (['' => 410, '?limit=1' => 410, '?view=all' => 400, '?view[]=list' => 400, '?id=' => 400, '?id[]=x' => 400] as $query => $status) {
-        $rejected = request($baseUrl . '/api.php' . $query, 'GET', null, $headers);
+        $rejected = request($testBaseUrl . '/api.php' . $query, 'GET', null, $headers);
         assert_true(
             $rejected['status'] === $status && isset($rejected['json']['error'])
                 && !isset($rejected['json']['notes']) && !isset($rejected['json']['content']),
             "GET api.php$query rejects the request without returning notes"
         );
     }
-    $list = request($baseUrl . '/api.php?view=list&limit=1', 'GET', null, $headers);
+    $list = request($testBaseUrl . '/api.php?view=list&limit=1', 'GET', null, $headers);
     assert_true(
         $list['status'] === 200 && is_array($list['json']['notes'] ?? null)
             && count($list['json']['notes']) <= 1 && !isset($list['json']['notes'][0]['content']),
@@ -171,7 +176,7 @@ try {
     );
 
     $legacyHashId = substr(bin2hex(random_bytes(16)), 0, 22);
-    $legacyCreate = request($baseUrl . '/api.php', 'POST', json_encode([
+    $legacyCreate = request($testBaseUrl . '/api.php', 'POST', json_encode([
         'hash_id' => $legacyHashId,
         'title' => 'Legacy create ' . $unique,
         'content' => '<p>Browser save path</p>',

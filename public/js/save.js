@@ -1,12 +1,51 @@
 // Save logic with conflict handling and auto-save
-import state, { API_ENDPOINT } from './state.js';
+import state, { API_ENDPOINT, AUTO_SAVE_DELAY_MS } from './state.js';
 import { readJsonResponse } from './api.js';
-import { getEditorHtml } from './editor.js';
+import { readDraft, draftChanged } from './draft.js';
 import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
-import { hasMeaningfulNoteContent } from './utils.js';
-import { getCurrentTags, updateTagsAfterSave, setCurrentTags, setSavedTags } from './tags.js';
-import { renderInspector } from './inspector.js';
+import { updateTagsAfterSave, setCurrentTags, setSavedTags } from './tags.js';
+import { renderInspector, renderSaveStatus } from './inspector.js';
 import { upsertNoteSummary } from './note-summary.js';
+
+const CHANGE_CHECK_DELAY_MS = 400;
+
+function checkDraft(draft) {
+    clearTimeout(state.changeCheckTimer);
+    state.changeCheckTimer = null;
+    state.hasUnsavedChanges = draftChanged(draft);
+    if (!state.hasUnsavedChanges) {
+        clearTimeout(state.autoSaveTimer);
+        const lastSaved = document.getElementById('lastSaved');
+        if (state.currentNote?.updated_at) updateLastSavedTime(new Date(state.currentNote.updated_at));
+        else if (lastSaved) lastSaved.textContent = '';
+    }
+    updateUnsavedIndicator();
+    renderInspector(draft);
+}
+
+export function trackChanges() {
+    state.editRevision++;
+    if (!state.hasUnsavedChanges) {
+        state.hasUnsavedChanges = true;
+        updateUnsavedIndicator();
+        renderSaveStatus();
+    }
+
+    clearTimeout(state.changeCheckTimer);
+    state.changeCheckTimer = setTimeout(() => {
+        // An undo can match the old baseline while a different version is being saved.
+        if (state.saveQueue.runnerPromise) {
+            renderInspector();
+            return;
+        }
+        checkDraft(readDraft());
+    }, CHANGE_CHECK_DELAY_MS);
+
+    clearTimeout(state.autoSaveTimer);
+    state.autoSaveTimer = setTimeout(() => {
+        if (state.hasUnsavedChanges) saveNote(false);
+    }, AUTO_SAVE_DELAY_MS);
+}
 
 // Dependencies that will be injected
 let showConflictDialog = null;
@@ -115,10 +154,16 @@ export async function saveNote(showFeedback = true, forceOverwrite = false) {
 }
 
 async function performSave(showFeedback = true, forceOverwrite = false) {
-    const rawTitle = document.getElementById('noteTitle').value.trim();
+    const draft = readDraft();
+    const { title: rawTitle, html: content, tags } = draft;
     const title = rawTitle || 'Untitled';
-    const content = getEditorHtml();
-    const tags = getCurrentTags();
+    const revision = state.editRevision;
+    if (!forceOverwrite && !draftChanged(draft)) {
+        checkDraft(draft);
+        return true;
+    }
+    clearTimeout(state.changeCheckTimer);
+    state.changeCheckTimer = null;
     const previousTitle = state.currentNote?.title || state.savedTitle || '';
 
     const timestamp = new Date().toISOString();
@@ -193,14 +238,6 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
                 break;
             }
         } else {
-            if (!hasMeaningfulNoteContent(rawTitle, content, tags)) {
-                console.log('[SAVE CREATE] Skipping create for empty placeholder note');
-                state.hasUnsavedChanges = false;
-                clearTimeout(state.autoSaveTimer);
-                updateUnsavedIndicator();
-                renderInspector();
-                return false;
-            }
             // Create new note
             const createData = {
                 hash_id: getNewNoteHashId(),
@@ -278,12 +315,12 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
         state.savedTitle = savedNote.title || '';
         state.savedContent = savedNote.content || '';
         setSavedTags(savedNote.tags || []);
-        setCurrentTags(savedNote.tags || []);
-        state.hasUnsavedChanges = false;
-        clearTimeout(state.autoSaveTimer);
-
-        // Update unsaved indicator
-        updateUnsavedIndicator();
+        const editedDuringSave = revision !== state.editRevision;
+        if (!editedDuringSave) {
+            setCurrentTags(savedNote.tags || []);
+            state.hasUnsavedChanges = false;
+            clearTimeout(state.autoSaveTimer);
+        }
 
         // Update original version after successful save
         state.originalVersion = savedNote.version != null ? Number(savedNote.version) : null;
@@ -291,12 +328,17 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
         // Update last saved timestamp
         const savedAt = new Date(savedNote.updated_at);
         updateLastSavedTime(savedAt);
-        renderInspector();
+        if (editedDuringSave) {
+            checkDraft(readDraft());
+        } else {
+            updateUnsavedIndicator();
+            renderInspector(draft);
+        }
 
         console.log(`[SAVE COMPLETE] Save operation finished`, {
             noteId: savedNote.hash_id,
             timestamp: savedAt.toISOString(),
-            hasUnsavedChanges: false
+            hasUnsavedChanges: state.hasUnsavedChanges
         });
 
         if (refreshNotesView) {
@@ -326,11 +368,12 @@ export function saveBeforeUnload() {
     
     // Save using fetch with keepalive for reliable sending during page unload
     // The keepalive flag ensures the request continues even after the page starts unloading
-    const rawTitle = document.getElementById('noteTitle').value.trim();
+    const draft = readDraft();
+    const { title: rawTitle, html: content, tags } = draft;
     const title = rawTitle || 'Untitled';
-    const content = getEditorHtml();
-    const tags = getCurrentTags();
+    const revision = state.editRevision;
     
+    if (!state.saveQueue.runnerPromise && !draftChanged(draft)) return;
     if (state.hasUnsavedChanges && state.currentNote) {
         state.unloadSaveInProgress = true;
         
@@ -376,8 +419,10 @@ export function saveBeforeUnload() {
                     state.savedContent = data.content || '';
                     updateTagsAfterSave(data);
                     setSavedTags(data.tags || []);
-                    setCurrentTags(data.tags || []);
-                    state.hasUnsavedChanges = false;
+                    if (revision === state.editRevision) {
+                        setCurrentTags(data.tags || []);
+                        state.hasUnsavedChanges = false;
+                    }
                     // Update the note in the notes array
                     upsertNoteSummary(state.notes, data);
                     if (Array.isArray(state.searchResults)) {
@@ -403,10 +448,6 @@ export function saveBeforeUnload() {
             }, 2000);
         });
     } else if (state.hasUnsavedChanges && !state.currentNote) {
-        if (!hasMeaningfulNoteContent(rawTitle, content, tags)) {
-            console.log('[SAVE UNLOAD] Skipping create for empty placeholder note');
-            return;
-        }
         state.unloadSaveInProgress = true;
         
         // New note that hasn't been created on the server yet — try to create it on unload.
@@ -446,8 +487,10 @@ export function saveBeforeUnload() {
                     state.savedContent = data.content || '';
                     updateTagsAfterSave(data);
                     setSavedTags(data.tags || []);
-                    setCurrentTags(data.tags || []);
-                    state.hasUnsavedChanges = false;
+                    if (revision === state.editRevision) {
+                        setCurrentTags(data.tags || []);
+                        state.hasUnsavedChanges = false;
+                    }
                     // Add a summary to the sidebar collection.
                     upsertNoteSummary(state.notes, data);
                     state.selectedNoteHashId = data.hash_id;

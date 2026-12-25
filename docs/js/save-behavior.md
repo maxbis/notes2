@@ -25,15 +25,16 @@ Describe how note saves work during normal editing, context switches, and page e
 ## Flow/Behavior
 
 1. Normal editing uses debounced auto-save.
-   - When title or content changes, the note becomes dirty.
-   - The app clears any existing timer.
-   - A new timer is started for `AUTO_SAVE_DELAY_MS` (currently 4 seconds).
+   - Title, content and tag edits immediately mark the note dirty and restart both timers.
+   - After 400 ms of inactivity, change detection and the visible inspector share one draft snapshot. Undoing all edits cancels the pending save.
+   - The independent autosave delay is `AUTO_SAVE_DELAY_MS` (currently 4 seconds) from the last edit.
    - If the note is still dirty when that timer fires, the app calls the normal queued `saveNote(false)` path.
 
 2. Normal saves are serialized.
    - `saveNote()` does not allow overlapping network saves.
    - If a save is already running, later save requests are coalesced and run after the current save completes.
-   - This is the main protection against self-conflicts inside one tab.
+   - Each save reads the latest draft. If the edit revision changes during a request, the response updates the saved baseline and the editor checks the newer draft against it.
+   - Selecting another note or starting a new one waits for pending edits to save. A failed save or remaining changes keep the current note open.
 
 3. Switching away from the tab flushes dirty work through the normal save queue.
    - When `document.hidden` becomes `true`, the app clears the debounce timer.
