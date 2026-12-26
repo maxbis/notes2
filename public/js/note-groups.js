@@ -27,3 +27,24 @@ export function movedTitle(raw, path) {
     const separator = path.includes('.') && /\d$/.test(path) && /^\d/.test(title) ? '. ' : '.';
     return path + separator + title;
 }
+
+export function groupSegmentName(path) {
+    const parts = String(path || '').split('.');
+    return parts[parts.length - 1] || '';
+}
+
+export function renamedGroupPath(path, name) {
+    return String(path).includes('.') ? String(path).slice(0, String(path).indexOf('.')) + '.' + name : name;
+}
+
+export function noteInGroupPath(title, path) {
+    const current = groupPath(title).toLowerCase();
+    const target = String(path || '').toLowerCase();
+    return Boolean(target) && (current === target || current.startsWith(target + '.'));
+}
+
+export function validGroupSegment(name) {
+    return /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u.test(name)
+        && name.toLowerCase() !== 'other'
+        && name.length <= 40;
+}

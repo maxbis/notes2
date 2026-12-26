@@ -13,6 +13,7 @@ Document the overall structure of the Notes project so future feature docs have 
 - API entrypoint: `/Users/maxbisschop/dev/www/notes2/api.php`
 - Public read-only page: `/Users/maxbisschop/dev/www/notes2/public.php`
 - Existing save doc: `/Users/maxbisschop/dev/www/notes2/docs/js/save-behavior.md`
+- Note grouping doc: `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`
 
 ## Inputs/Outputs
 
@@ -32,7 +33,7 @@ Document the overall structure of the Notes project so future feature docs have 
 1. `public/index.php` redirects the browser to `app.php`.
 2. The PHP entrypoints in `public/` include their implementations from the source root, keeping configuration and helpers outside the document root.
 3. `app.php` renders the authenticated application shell and loads `public/app.js` plus shared styles from `public/style.css`.
-4. `public/app.js` wires together the frontend modules in `public/js/` for note loading, editing, saving, search, tags, sharing, import, export, and inspector behavior.
+4. `public/app.js` wires together the frontend modules in `public/js/` for note loading, editing, saving, search, tags, sharing, import, export, inspector behavior, and dotted-title grouping.
 5. Frontend data operations call `public/api.php`, which includes the API implementation and dispatches to method-specific handlers in `api/handlers/`.
 6. API handlers use shared helpers in `api/` for sanitization, tags, settings, pinning, database access, and error formatting.
 7. `public/public/index.php` includes `public.php` to render a sanitized note in a read-only layout.
@@ -69,4 +70,5 @@ Document the overall structure of the Notes project so future feature docs have 
 - `/Users/maxbisschop/dev/www/notes2/api.php`
 - `/Users/maxbisschop/dev/www/notes2/api/`
 - `/Users/maxbisschop/dev/www/notes2/public/js/`
+- `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`
 - `/Users/maxbisschop/dev/www/notes2/schema.sql`

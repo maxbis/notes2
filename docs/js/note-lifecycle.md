@@ -7,6 +7,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 ## Location
 
 - Note list and selection behavior: `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- Title grouping, autocomplete, and moves: `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`
 - Note summary normalization: `/Users/maxbisschop/dev/www/notes2/public/js/note-summary.js`
 - Save queue and conflict handling: `/Users/maxbisschop/dev/www/notes2/public/js/save.js`
 - Shared frontend state: `/Users/maxbisschop/dev/www/notes2/public/js/state.js`
@@ -21,7 +22,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
   - note selection, create, delete, and refresh actions
   - visibility and focus changes used for freshness checks and save triggers
 - Outputs:
-  - rendered note list with search, grouping, and pin-aware ordering
+  - rendered note list with search, dotted-title grouping, and pin-aware ordering
   - serialized create and update requests
   - refreshed local state after saves, conflicts, or remote changes
   - stale-banner prompts when the server version changes elsewhere
@@ -33,6 +34,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
    - Sidebar state omits complete note content and stores server-generated previews.
    - Summaries are normalized so missing tags become `[]` and pin flags become `0` or `1`.
    - Summaries are sorted with pinned notes first and then by `updated_at` descending.
+   - Groups view splits each stored title on `.` into a parent group, optional subgroup, and display title. All notes view shows the full stored title. The split rules, autocomplete, and moves are documented in [note groups](note-groups.md).
 
 2. The app chooses an active note.
    - If the URL contains `?note=...`, the frontend requests that note directly.
@@ -95,6 +97,11 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
   - group expansion state and list-view preference persistence fail quietly
   - core note behavior still works
 
+- When a stored title uses `.` as a name separator:
+  - Groups view nests at most two folder levels and shows the remaining text as the note title
+  - later dots stay in the display title
+  - a title with no usable group prefix appears under `Other`
+
 - When API responses are malformed or non-JSON:
   - the JSON reader throws
   - the app logs errors and falls back to existing UI state rather than partially updating with bad data
@@ -122,3 +129,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 - `/Users/maxbisschop/dev/www/notes2/api/handlers/put.php`
 - `/Users/maxbisschop/dev/www/notes2/api/handlers/delete.php`
 - `/Users/maxbisschop/dev/www/notes2/docs/js/save-behavior.md`
+- `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`
+- `/Users/maxbisschop/dev/www/notes2/public/js/note-groups.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/group-autocomplete.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/note-moves.js`

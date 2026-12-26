@@ -40,6 +40,7 @@ Define which source areas need documentation next, where those docs should live 
 
 - Potential stale documentation risk:
   - `docs/js/save-behavior.md` should stay aligned with `js/save.js`, `js/notes.js`, and `api/handlers/put.php`
+  - `docs/js/note-groups.md` should stay aligned with `js/note-groups.js`, `js/notes.js`, `js/group-autocomplete.js`, `js/note-moves.js`, `js/note-rename.js`, `api/note_groups.php`, and the `view=groups` query in `api/handlers/get.php`
   - sanitization behavior must be documented against both frontend paste rules and backend save-time sanitization
 
 - Scope control:
@@ -66,6 +67,7 @@ Define which source areas need documentation next, where those docs should live 
 
 3. `docs/js/`
    - note lifecycle
+   - note groups and dotted titles
    - save deep-dive
    - editor and formatting
    - tags and inspector
@@ -74,6 +76,7 @@ Define which source areas need documentation next, where those docs should live 
 
 4. `docs/api/`
    - note API contract
+   - external note creation
    - sanitization and safety
    - tags, pins, and settings helpers
 

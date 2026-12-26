@@ -3189,3 +3189,82 @@ button {
     overflow-wrap: anywhere;
 }
 .move-toast button { padding: 0.4rem; color: var(--wp-accent-hover); font-weight: 600; flex: none; }
+
+.group-rename-menu {
+    position: fixed;
+    z-index: 1400;
+    min-width: 9rem;
+    padding: 6px;
+    border: 1px solid var(--wp-border-subtle);
+    border-radius: 10px;
+    background: var(--wp-surface-panel);
+    box-shadow: var(--wp-shadow-floating);
+}
+
+.group-rename-menu button {
+    display: block;
+    width: 100%;
+    min-height: 38px;
+    padding: 0.45rem 0.7rem;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--wp-text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.group-rename-menu button:hover,
+.group-rename-menu button:focus-visible {
+    background: var(--wp-accent-soft);
+    color: var(--wp-accent-hover);
+}
+
+.rename-menu {
+    margin: auto;
+    width: min(24rem, 92vw);
+    padding: 1rem;
+    border: 1px solid var(--wp-border-subtle);
+    border-radius: 12px;
+    background: var(--wp-surface-panel);
+    color: var(--wp-text-primary);
+    box-shadow: var(--wp-shadow-floating);
+}
+
+.rename-menu::backdrop { background: rgb(30 24 16 / 34%); }
+.rename-menu form { display: flex; align-items: center; justify-content: space-between; }
+.rename-menu h2 { font-size: 1.125rem; }
+.rename-menu form button {
+    width: 2.25rem;
+    border: 0;
+    background: transparent;
+    color: var(--wp-text-secondary);
+    font-size: 1.5rem;
+    cursor: pointer;
+}
+.rename-menu p { color: var(--wp-text-secondary); }
+.rename-label { display: block; margin: 0.85rem 0 0.35rem; font-weight: 600; }
+.rename-menu input { width: 100%; }
+.rename-error { color: var(--wp-danger); }
+.rename-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    margin-top: 1rem;
+}
+.rename-actions button {
+    min-height: 38px;
+    padding: 0.4rem 0.85rem;
+    border: 1px solid var(--wp-border-subtle);
+    border-radius: 10px;
+    background: var(--wp-surface-panel);
+    color: var(--wp-text-primary);
+    font: inherit;
+    cursor: pointer;
+}
+.rename-confirm {
+    border-color: var(--wp-accent);
+    background: var(--wp-accent);
+    color: #fff;
+}

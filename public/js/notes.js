@@ -1,5 +1,6 @@
-import { splitTitle } from './note-groups.js';
+import { splitTitle, noteInGroupPath } from './note-groups.js';
 import { initNoteMoves } from './note-moves.js';
+import { initGroupRename } from './note-rename.js';
 // CRUD operations for notes
 import state, { API_ENDPOINT, AUTO_SAVE_DELAY_MS } from './state.js';
 import { readJsonResponse } from './api.js';
@@ -234,6 +235,20 @@ function saveGroupState(groupState) {
     }
 }
 
+function remapCollapsedGroups(fromPath, toPath) {
+    const groupState = loadGroupState();
+    const from = fromPath.toLowerCase();
+    const to = toPath.toLowerCase();
+    const next = Object.create(null);
+    for (const [key, isCollapsed] of Object.entries(groupState)) {
+        let nextKey = key;
+        if (key === from) nextKey = to;
+        else if (key.startsWith(from + '.')) nextKey = to + key.slice(from.length);
+        next[nextKey] = next[nextKey] === true || isCollapsed === true;
+    }
+    saveGroupState(next);
+}
+
 function loadListView() {
     try {
         const stored = localStorage.getItem(LIST_VIEW_STORAGE_KEY);
@@ -257,6 +272,50 @@ export function initNotes(deps) {
     hideNotesSidebarForEditing = deps.hideNotesSidebarForEditing;
     showModal = deps.showModal;
     initNoteMoves(renameNote);
+    initGroupRename({
+        showModal: (...args) => showModal?.(...args),
+        prepareRename: prepareGroupRename,
+        finishRename: finishGroupRename
+    });
+}
+
+async function prepareGroupRename(path) {
+    const current = state.currentNote;
+    if (!current || !noteInGroupPath(current.title, path)) return true;
+    if (noteSelectionController || getPendingMetadataUpdate(current.hash_id)) {
+        alert('Wait for the note to finish loading or saving.');
+        return false;
+    }
+    if (state.hasUnsavedChanges || state.saveQueue.runnerPromise) {
+        if (!await saveNote(false) || state.hasUnsavedChanges) {
+            alert('Finish saving this note before renaming its group.');
+            return false;
+        }
+    }
+    return true;
+}
+
+async function finishGroupRename(fromPath, toPath, notes) {
+    remapCollapsedGroups(fromPath, toPath);
+    const currentId = state.currentNote?.hash_id;
+    const currentAffected = currentId && (
+        noteInGroupPath(state.currentNote.title, fromPath)
+        || notes.some(note => note.hash_id === currentId)
+    );
+    for (const updated of notes) {
+        const fields = {
+            title: updated.title,
+            version: Number(updated.version),
+            ...(updated.updated_at ? { updated_at: updated.updated_at } : {})
+        };
+        for (const list of [state.notes, state.searchResults]) {
+            const row = list?.find(item => item.hash_id === updated.hash_id);
+            if (row) Object.assign(row, fields);
+        }
+    }
+    if (hasServerFilters()) await refreshNotesView();
+    else await loadNotes();
+    if (currentAffected) await refreshCurrentNote();
 }
 
 function showStaleBanner() {

@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Group rename checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<div id="notesList" class="notes-list"></div>
+<input id="noteTitle">
+<span id="noteMeta"></span>
+<span id="staleBanner" hidden></span>
+<div id="modalOverlay" class="modal-overlay" aria-hidden="true">
+    <div class="modal-dialog" role="dialog">
+        <h2 id="modalTitle"></h2>
+        <p id="modalMessage"></p>
+        <button id="modalConfirmBtn" type="button"></button>
+        <button id="modalCancelBtn" type="button"></button>
+        <button type="button" data-dialog-close></button>
+    </div>
+</div>
+<pre id="result">Running</pre>
+<script type="module">
+import { renderNotesList, initNotes } from '../public/js/notes.js';
+import { showModal } from '../public/js/modals.js';
+import state from '../public/js/state.js';
+const $ = selector => document.querySelector(selector);
+const result = $('#result');
+const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+const check = (ok, message) => { if (!ok) throw Error(message); };
+const notes = [
+    { hash_id: 'n1', title: 'ROC.Planning', version: 1, updated_at: '2026-01-01 12:00:00' },
+    { hash_id: 'n2', title: 'ROC.React.Lesson', version: 1, updated_at: '2026-01-01 12:00:00' },
+    { hash_id: 'n3', title: 'Work.Plan', version: 1, updated_at: '2026-01-01 12:00:00' },
+    { hash_id: 'n4', title: 'Plain', version: 1, updated_at: '2026-01-01 12:00:00' }
+];
+let mergeAsks = 0;
+window.fetch = async (url, options = {}) => {
+    if (String(url).includes('view=tags')) return Response.json({ tags: [] });
+    if (String(url).includes('view=list')) {
+        return Response.json({ notes, public_default_hash_id: null, next_cursor: null, has_more: false });
+    }
+    if (String(url).includes('id=')) {
+        const id = new URL(url, location.href).searchParams.get('id');
+        return Response.json(notes.find(note => note.hash_id === id) || { error: 'Note not found' });
+    }
+    const rename = JSON.parse(options.body).rename_group;
+    if (rename.name.includes('.')) return Response.json({ error: 'Enter a group name without dots.' }, { status: 400 });
+    if (rename.name === 'Work' && !rename.confirm_merge) {
+        mergeAsks++;
+        return Response.json({
+            error: 'merge_required', destination: 'Work', note_count: 2, destination_count: 1
+        }, { status: 409 });
+    }
+    for (const note of notes) {
+        if (note.title.toLowerCase().startsWith(rename.path.toLowerCase() + '.')
+            || note.title.toLowerCase() === rename.path.toLowerCase()) {
+            note.title = rename.name + note.title.slice(rename.path.length);
+            note.version++;
+        }
+    }
+    return Response.json({ ok: true, path: rename.name, note_count: 2, notes });
+};
+function context(header) {
+    header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+}
+try {
+    state.listView = 'groups';
+    state.notes = notes.map(note => ({ ...note }));
+    initNotes({ saveNote: async () => true, showModal });
+    renderNotesList();
+    const roc = document.querySelector('.note-group-header[data-group="roc"]');
+    const other = document.querySelector('.note-group-header[data-group="other"]');
+    context(other);
+    check(!document.querySelector('.group-rename-menu'), 'Other has no rename menu');
+    context(roc);
+    const menu = document.querySelector('.group-rename-menu');
+    check(menu && menu.textContent.includes('Rename'), 'desktop rename menu');
+    menu.querySelector('button').click();
+    await tick();
+    const dialog = document.querySelector('.rename-menu');
+    check(dialog?.open, 'rename dialog');
+    const rect = dialog.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    check(Math.abs(centerX - innerWidth / 2) < 8 && Math.abs(centerY - innerHeight / 2) < 8, 'rename dialog centered');
+    const input = dialog.querySelector('#renameGroupName');
+    input.value = 'ROC.Bad';
+    dialog.querySelector('.rename-confirm').click();
+    check(!dialog.querySelector('.rename-error').hidden, 'rejects dots');
+    input.value = 'School';
+    dialog.querySelector('.rename-confirm').click();
+    await tick(40);
+    check(document.querySelector('.note-group-header[data-group="school"]'), 'renamed group');
+    context(document.querySelector('.note-group-header[data-group="school"]'));
+    document.querySelector('.group-rename-menu button').click();
+    await tick();
+    document.querySelector('#renameGroupName').value = 'Work';
+    document.querySelector('.rename-confirm').click();
+    await tick(40);
+    check($('#modalTitle').textContent.includes('Merge'), 'merge confirmation');
+    $('#modalConfirmBtn').click();
+    await tick(60);
+    check(mergeAsks === 1 && document.querySelector('.note-group-header[data-group="work"]'), 'merged group');
+    result.textContent = 'PASS';
+} catch (error) {
+    result.textContent = error.stack;
+}
+</script>

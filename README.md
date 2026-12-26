@@ -12,6 +12,8 @@ Een kleine webapplicatie voor het schrijven, ordenen en delen van notities.
 
 In de weergave **Groups** kun je op de computer een notitie naar een groep of subgroep slepen. Houd de notitie even boven een ingeklapte groep om deze te openen. Via **•••** naast de notitie kun je ook op je telefoon een bestemming zoeken. Kies **Other** om de notitie uit de groep te halen. Met **Undo** kun je de laatste verplaatsing tien seconden lang terugdraaien.
 
+Op de computer kun je met de rechtermuisknop op een groep of subgroep klikken en **Rename** kiezen. De nieuwe naam mag geen punt bevatten. Als die naam al bestaat, vraagt de app eerst of de groepen samengevoegd mogen worden.
+
 ## Externe schrijf-API
 
 `POST /api/notes` maakt vanuit een vertrouwde server-to-servertool één nieuwe notitie aan. De bestaande webinterface blijft `api.php` en cookie-authenticatie gebruiken.

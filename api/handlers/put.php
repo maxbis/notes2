@@ -30,6 +30,7 @@ if (!function_exists('normalize_note_pinned')) {
 
 require_once __DIR__ . '/../note_preview.php';
 require_once __DIR__ . '/../note_transaction.php';
+require_once __DIR__ . '/../note_groups.php';
 
 function handle_put(mysqli $conn): void {
     // Update existing note or settings (e.g. public_default_hash_id)
@@ -97,6 +98,12 @@ function handle_put(mysqli $conn): void {
             [$status, $response] = move_note($conn, $data['move_note']);
             http_response_code($status);
             echo json_encode($response);
+            return;
+        }
+        if (isset($data['rename_group'])) {
+            [$status, $response] = rename_note_group($conn, $data['rename_group']);
+            http_response_code($status);
+            echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             return;
         }
         update_note_content($conn, $data);

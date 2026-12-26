@@ -27,11 +27,12 @@ Describe the authenticated Notes application shell, its major screen regions, ho
 1. `app.php` performs access validation before rendering the app shell.
 2. The HTML defines four main UI areas:
    - the header with create, recent, reload, and import actions
-   - the sidebar with search, tag filters, list mode tabs, and the note list
-   - the editor pane with title, tags, toolbar, rich-text editor, HTML mode textarea, and footer actions
+   - the sidebar with search, tag filters, All notes and Groups tabs, and the note list
+   - the editor pane with title, group autocomplete, tags, toolbar, rich-text editor, HTML mode textarea, and footer actions
    - the inspector pane with tags, outline, actions, and metadata
 3. `app.js` imports the feature modules from `js/` and exposes `window.selectNote` so rendered note list markup can trigger note selection.
-4. On `DOMContentLoaded`, the app initializes toolbar, notes, save flow, markdown import, smart paste, and list-view state.
+4. On `DOMContentLoaded`, the app initializes toolbar, notes, save flow, markdown import, smart paste, group autocomplete, and list-view state.
+   - Groups is the default list view. Titles are split on `.` into at most three levels, as documented in [note groups](js/note-groups.md).
 5. The app loads notes from `api.php`, selects the requested note if `?note=` matches an existing note, otherwise selects the first available note.
 6. Event listeners are attached for:
    - create, delete, reload, recent, share, edit-link, pin, and PDF actions
@@ -70,3 +71,5 @@ Describe the authenticated Notes application shell, its major screen regions, ho
 - `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/save.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/editor.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/group-autocomplete.js`
+- `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`

@@ -19,9 +19,9 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 ## Inputs/Outputs
 
 - Inputs:
-  - `GET` requests for paginated summaries, tags, open todos, one note by `id`, or lightweight freshness fields
+  - `GET` requests for paginated summaries, group prefixes, tags, open todos, one note by `id`, or lightweight freshness fields
   - `POST` requests for note creation
-  - `PUT` requests for note updates, pinning, and public-default setting changes
+  - `PUT` requests for note updates, title-only moves, pinning, and public-default setting changes
   - `DELETE` requests for note removal
   - HTTPS `POST /api/notes` requests authenticated with `NOTES_API_TOKEN`
 - Outputs:
@@ -39,11 +39,20 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - `GET api.php?view=tags` returns a `tags` array with one entry per tag across the entire collection. Each entry contains `tag`, integer `count` and `last_used` (the latest update timestamp of a note with that tag).
    - Tag totals ignore search terms, filters and pagination. The response includes no note content. An empty collection returns `{"tags":[]}`.
    - Authenticated requests without `id` or `view` return HTTP 410 Gone. Replace the former full-list call with `GET api.php?view=list` and follow each `next_cursor`. Fetch individual bodies by ID.
-   - An unsupported view without an ID, or an empty or array-valued ID, returns HTTP 400. The supported views are `list`, `tags` and `todos`.
+   - An unsupported view without an ID, or an empty or array-valued ID, returns HTTP 400. The supported views are `list`, `groups`, `tags` and `todos`.
    - With `id`, the API returns one note by `hash_id`
    - With `fields=version,updated_at`, the API returns only freshness data for the selected note
 
-3. `GET view=list` returns a bounded metadata-only list.
+3. `GET view=groups` returns collection-wide title prefixes for autocomplete and moves.
+   - The response is `{"groups":[...]}` and contains no note titles or content.
+   - Prefixes follow the same three-level title split used by the sidebar: `Group` and `Group.Subgroup`.
+   - Parent prefixes are counted across notes in that group and in its subgroups.
+   - Decimal titles such as `ROC.Version 2.0` contribute only the parent prefix.
+   - Empty segments, titles that start with `.`, and trailing-dot prefixes are omitted.
+   - Prefix spelling is preserved, including case variants, and the list is ordered by use count and then path.
+   - Follow [note groups](../js/note-groups.md) for the split rules, including `..` escapes and the three-level cap.
+
+4. `GET view=list` returns a bounded metadata-only list.
    - `content` and the internal numeric note ID are omitted
    - each item includes `hash_id`, `title`, `preview`, `is_pinned`, timestamps, `version`, and `tags`
    - `limit` defaults to 50 and accepts values from 1 through 100
@@ -56,50 +65,59 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - `schema.sql` includes the optional `idx_notes_list` index for this ordering
    - each page includes `public_default_hash_id` for the default published note
 
-4. Sidebar previews are stored in `notes.preview`.
+5. Sidebar previews are stored in `notes.preview`.
    - Browser and external creates, versioned updates and forced saves generate previews from the complete sanitized HTML in the same statement that stores the content. Conflict copies use the previous server HTML.
    - The shared helper separates blocks, strips tags, decodes entities and normalizes whitespace. It keeps up to 160 characters and adds an ellipsis when truncated.
    - List requests return the stored text. Only rows with a null preview need a temporary conversion while the backfill runs. An empty string is a completed preview.
    - Searches with `snippets=match` and a query generate contextual snippets from the full content.
    - Follow the [database installation and upgrade procedure](../database/schema-and-migrations.md) before using the updated API.
 
-5. `POST` creates notes.
+6. `POST` creates notes.
    - request JSON can contain `title`, `content`, `tags`, and `is_pinned`
    - note HTML is sanitized before insert
    - the inserted note is reloaded and returned with tags attached
    - a repeated browser draft ID returns the existing note with `draft_replayed: true`. Save newer edits with a versioned PUT using the initial draft version.
 
-6. `POST /api/notes` creates notes for trusted external tools.
+7. `POST /api/notes` creates notes for trusted external tools.
    - it is separate from the cookie-authenticated browser API
    - it accepts only the fields `title`, `content_html`, and optional `group`
    - an existing process `NOTES_API_TOKEN` takes precedence; otherwise the application loads it from the project-root `.env`
    - only `NOTES_API_TOKEN` is read from `.env`, and the loaded value is compared with `hash_equals`
    - `.env` must not be world-readable and remains excluded from Git
    - requests must use HTTPS and the exact `Bearer <token>` authorization scheme
-   - `group` is stored using the existing `Group. Title` convention
+   - `group` may be one segment or `Parent.Subgroup`, up to 40 characters
+   - `group` is stored using the existing `Group. Title` convention, including a subgroup path such as `ROC.React. Title`
    - omitting `group`, or using `Other`, stores the plain title so the webinterface applies its existing `Other` group
+   - the stored title is later split by the same dotted-name rules as browser titles, so a request title that itself contains a non-decimal `.` can become an extra subgroup unless the caller accounts for that split
    - note creation delegates to `create_note`, the same storage path used by the browser `POST`
    - HTML is sanitized by `sanitize_note_html` before the prepared insert
    - the endpoint has a 128 KiB request limit and a 60,000-byte HTML limit
    - unknown fields and uncontrolled group names are rejected
    - successful responses return `201` with the note ID, external title, group, and editor URL
 
-7. `PUT` handles sharing, settings, pinning, and note updates.
+8. `PUT` handles sharing, settings, pinning, moves, and note updates.
    - `set_public_default` stores or clears the Default Published note
    - `set_sharing` publishes, disables, or regenerates a note’s public link
    - `set_pinned` toggles a note’s pinned flag and bumps its version
+   - `move_note` updates only the title, using `hash_id`, `title`, and `expected_version`
+   - a successful move bumps the note version and returns `hash_id`, `title`, `version`, and `updated_at`
+   - `rename_group` rewrites every title in a group or subgroup, using `path`, `name`, and optional `confirm_merge`
+   - `name` must be one segment without `.`
+   - when the destination already exists, the first rename returns `409 merge_required` with `note_count` and `destination_count`
+   - a confirmed merge sends `confirm_merge: true` and then rewrites the source titles
+   - a successful rename returns the new `path`, `note_count`, and the updated note titles and versions
    - standard note update writes title, content, tags, and pin state
 
-8. Standard `PUT` note updates use optimistic locking.
+9. Standard `PUT` note updates use optimistic locking.
    - the client sends `expected_version`
    - the server updates only when the database version matches
    - a mismatch returns `409 conflict` with current server data and version details
 
-9. Forced overwrite is explicit.
+10. Forced overwrite is explicit.
    - when `force_overwrite` is true and the server has a newer version, the API first copies the overwritten server version into a new note
    - the original note is then updated unconditionally and its version is bumped
 
-10. `DELETE` removes a note by `hash_id`.
+11. `DELETE` removes a note by `hash_id`.
    - deleting the Default Published note also clears the default setting
    - the response includes the remaining `public_default_hash_id`, or `null`
 
@@ -142,6 +160,19 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 - When the client omits `expected_version` on a normal update:
   - the API rejects the request with `400`
 
+- When `move_note` sends a stale `expected_version` or a missing note:
+  - the API returns `409` so the client can refresh before retrying
+
+- When `move_note` sends a title longer than 120 characters:
+  - the API returns `400`
+
+- When `rename_group` uses `Other`, a dotted name, or a missing group:
+  - invalid names return `400`
+  - a missing group returns `404`
+
+- When `rename_group` would exceed the 120-character title limit:
+  - the API returns `400` and leaves every title unchanged
+
 - When overwrite-copy logic runs during a force overwrite:
   - the copied note title gains ` (version overwritten)` so the prior server version remains inspectable
 
@@ -162,3 +193,6 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 - `/Users/maxbisschop/dev/www/notes2/api/tags_helper.php`
 - `/Users/maxbisschop/dev/www/notes2/api/pin_helper.php`
 - `/Users/maxbisschop/dev/www/notes2/api/settings_helper.php`
+- `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`
+- `/Users/maxbisschop/dev/www/notes2/tests/notes_pagination.php`
+- `/Users/maxbisschop/dev/www/notes2/tests/note_moves.php`
