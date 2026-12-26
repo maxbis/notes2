@@ -3,9 +3,7 @@
 // Note: database.php, error_handler.php, sanitize.php, config.php (HTML), and utils.php 
 // are already loaded by api.php, but we require them here for safety in case this file is called directly
 
-if (!function_exists('__notes_json_error') || !function_exists('__notes_db_fail')) {
-    require_once __DIR__ . '/../error_handler.php';
-}
+require_once __DIR__ . '/../browser_json.php';
 if (!function_exists('getDBConnection')) {
     require_once __DIR__ . '/../database.php';
 }
@@ -17,10 +15,7 @@ if (!function_exists('create_note')) {
 }
 
 function handle_post(mysqli $conn): void {
-    $data = json_decode(file_get_contents('php://input'), true);
-    if (!is_array($data) && json_last_error() !== JSON_ERROR_NONE) {
-        __notes_json_error(400, 'Invalid JSON');
-    }
+    $data = notes_request_data();
 
     try {
         $note = create_note($conn, $data);
@@ -30,5 +25,5 @@ function handle_post(mysqli $conn): void {
         __notes_json_error(500, 'Database error');
     }
 
-    echo json_encode($note, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    notes_send_json($note);
 }

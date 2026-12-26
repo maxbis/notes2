@@ -1,7 +1,7 @@
 // Main application entry point
 import { initGroupAutocomplete } from './js/group-autocomplete.js';
 import { initViewMode } from './js/view-mode.js';
-import state from './js/state.js';
+import state, { applySharingState, applyPublicDefault } from './js/state.js';
 import { isMobileLayout, getPublicLink, getEditorLink, hasMeaningfulNoteContent } from './js/utils.js';
 import { setHtmlMode, getEditorHtml, formatHtmlModeTextarea } from './js/editor.js';
 import { setupFormattingToolbar, initToolbar } from './js/toolbar.js';
@@ -9,9 +9,9 @@ import { insertDate, insertCheckmark } from './js/insert.js';
 import { initSmartPaste } from './js/smart-paste.js';
 import { saveNote, saveBeforeUnload, trackChanges } from './js/save.js';
 import { loadNotes, renderNotesList, filterNotes, refreshNotesView, selectNote, createNewNote, deleteNote, refreshCurrentNote, initNotes, checkFreshness, setupStaleBannerHandlers, startFreshnessInterval, stopFreshnessInterval, openLastModifiedNote, setupListViewTabs, togglePinnedForCurrentNote } from './js/notes.js';
-import { showModal, showLinkDialog, showConflictDialog, showDeleteConfirmDialog, showShareDialog, showPasteChoiceDialog } from './js/modals.js';
+import { showModal, showLinkDialog, showConflictDialog, showShareDialog, showPasteChoiceDialog } from './js/modals.js';
 import { setDefaultPublished, updateNoteSharing } from './js/api.js';
-import { updateUnsavedIndicator, updateLastSavedTime } from './js/indicators.js';
+import { updateUnsavedIndicator } from './js/indicators.js';
 import { exportNoteToPdf } from './js/pdf-export.js';
 import { initMarkdownImport, setupMarkdownImport } from './js/markdown-import.js';
 import { getCurrentTags, initTagInput } from './js/tags.js';
@@ -129,7 +129,7 @@ async function reloadPage() {
 
 async function saveNoteForLink(dialogTitle, emptyDraftMessage) {
     const hashId = state.currentNote?.hash_id ?? null;
-    if (hashId !== state.selectedNoteHashId) return null;
+    if (state.pendingNoteHashId || hashId !== state.selectedNoteHashId) return null;
 
     if (!hashId) {
         const title = (document.getElementById('noteTitle')?.value || '').trim();
@@ -171,17 +171,15 @@ async function manageSharingForCurrentNote() {
 
     const applySharingAction = async (action) => {
         const updatedNote = await updateNoteSharing(hashId, action);
-        const fields = { public_token: updatedNote.public_token, is_published: updatedNote.is_published };
-        if (state.currentNote?.hash_id === hashId) Object.assign(state.currentNote, fields);
-        for (const notes of [state.notes, state.searchResults]) {
-            const summary = notes?.find(note => note.hash_id === hashId);
-            if (summary) Object.assign(summary, fields);
-        }
-        if (action === 'disable' && state.publicDefaultHashId === hashId) {
-            state.publicDefaultHashId = null;
-        }
+        applySharingState(hashId, updatedNote, action);
         renderSharingSurfaces();
         return updatedNote;
+    };
+
+    const changeDefault = async (id) => {
+        const result = await setDefaultPublished(id);
+        applyPublicDefault(result.public_default_hash_id ?? null);
+        renderSharingSurfaces();
     };
 
     await showShareDialog({
@@ -192,16 +190,8 @@ async function manageSharingForCurrentNote() {
         onRegenerate: () => applySharingAction('regenerate'),
         getPublicDefaultHashId: () => state.publicDefaultHashId,
         getDefaultPublishedNote,
-        onSetDefaultPublished: async () => {
-            const result = await setDefaultPublished(hashId);
-            state.publicDefaultHashId = result.public_default_hash_id ?? null;
-            renderSharingSurfaces();
-        },
-        onRemoveDefaultPublished: async () => {
-            const result = await setDefaultPublished(null);
-            state.publicDefaultHashId = result.public_default_hash_id ?? null;
-            renderSharingSurfaces();
-        }
+        onSetDefaultPublished: () => changeDefault(hashId),
+        onRemoveDefaultPublished: () => changeDefault(null)
     });
 }
 
@@ -400,7 +390,6 @@ function setupEventListeners() {
     const noteContentHtml = document.getElementById('noteContentHtml');
     if (noteContentHtml) {
         noteContentHtml.addEventListener('input', () => {
-            state.htmlModeDirty = true;
             state.htmlModeRawHtml = noteContentHtml.value;
             trackChanges();
         });

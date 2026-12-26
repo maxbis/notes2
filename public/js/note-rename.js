@@ -1,9 +1,8 @@
-import state, { API_ENDPOINT } from './state.js';
-import { readJsonResponse } from './api.js';
+import state from './state.js';
+import { renameGroup } from './api.js';
 import { isMobileLayout } from './utils.js';
 import {
     groupSegmentName,
-    noteInGroupPath,
     renamedGroupPath,
     validGroupSegment
 } from './note-groups.js';
@@ -54,28 +53,35 @@ function openRenameMenu(header, path, point, onRename) {
 function askRename(path) {
     return new Promise(resolve => {
         const dialog = document.createElement('dialog');
-        dialog.className = 'rename-menu';
+        dialog.className = 'rename-menu wp-dialog wp-dialog--compact';
         dialog.setAttribute('aria-labelledby', 'rename-heading');
         const current = groupSegmentName(path);
         dialog.innerHTML = `
-            <form method="dialog">
-                <h2 id="rename-heading">Rename ${path.includes('.') ? 'subgroup' : 'group'}</h2>
-                <button type="submit" aria-label="Close">×</button>
-            </form>
-            <p></p>
-            <label class="rename-label" for="renameGroupName">New name</label>
-            <input id="renameGroupName" class="wp-input" maxlength="40" autocomplete="off">
-            <p class="rename-error" hidden></p>
-            <div class="rename-actions">
-                <button type="button" class="rename-cancel">Cancel</button>
-                <button type="button" class="rename-confirm">Rename</button>
+            <div class="wp-dialog__header">
+                <h2 class="wp-dialog__title" id="rename-heading">Rename ${path.includes('.') ? 'subgroup' : 'group'}</h2>
+                <button class="wp-icon-button wp-dialog__close rename-close" type="button" aria-label="Close dialog">&times;</button>
+            </div>
+            <div class="wp-dialog__body">
+                <p class="rename-path"></p>
+                <div class="wp-field">
+                    <label class="wp-label" for="renameGroupName">New name</label>
+                    <input id="renameGroupName" class="wp-input" maxlength="40" autocomplete="off">
+                </div>
+                <p class="rename-error wp-field-error" hidden></p>
+            </div>
+            <div class="wp-dialog__actions">
+                <button type="button" class="wp-button wp-button--secondary rename-cancel">Cancel</button>
+                <button type="button" class="wp-button wp-button--primary rename-confirm">Rename</button>
             </div>`;
-        dialog.querySelector('p').textContent = path.replace('.', ' → ');
+        dialog.querySelector('.rename-path').textContent = path.replace('.', ' → ');
         const input = dialog.querySelector('#renameGroupName');
         const error = dialog.querySelector('.rename-error');
         input.value = current;
+        let settled = false;
         const finish = value => {
-            dialog.close();
+            if (settled) return;
+            settled = true;
+            if (dialog.open) dialog.close();
             resolve(value);
         };
         const submit = () => {
@@ -83,19 +89,38 @@ function askRename(path) {
             if (!validGroupSegment(name)) {
                 error.hidden = false;
                 error.textContent = 'Use a name without dots.';
+                input.setAttribute('aria-invalid', 'true');
                 input.focus();
                 return;
             }
+            input.removeAttribute('aria-invalid');
             finish(name);
         };
+        dialog.querySelector('.rename-close').onclick = () => finish(null);
         dialog.querySelector('.rename-cancel').onclick = () => finish(null);
         dialog.querySelector('.rename-confirm').onclick = submit;
-        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        dialog.addEventListener('cancel', event => {
+            event.preventDefault();
+            finish(null);
+        });
+        dialog.addEventListener('close', () => {
+            dialog.remove();
+            if (!settled) {
+                settled = true;
+                resolve(null);
+            }
+        }, { once: true });
         dialog.addEventListener('click', event => {
             if (event.target === dialog) {
                 const bounds = dialog.getBoundingClientRect();
                 if (event.clientX < bounds.left || event.clientX > bounds.right
                     || event.clientY < bounds.top || event.clientY > bounds.bottom) finish(null);
+            }
+        });
+        input.addEventListener('input', () => {
+            if (!error.hidden && validGroupSegment(input.value.trim())) {
+                error.hidden = true;
+                input.removeAttribute('aria-invalid');
             }
         });
         input.addEventListener('keydown', event => {
@@ -109,18 +134,6 @@ function askRename(path) {
         input.focus();
         input.select();
     });
-}
-
-async function putRename(path, name, confirmMerge) {
-    const response = await fetch(API_ENDPOINT, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            rename_group: { path, name, confirm_merge: confirmMerge }
-        })
-    });
-    const data = await readJsonResponse(response, 'renameGroup');
-    return { response, data };
 }
 
 export function initGroupRename({ showModal, prepareRename, finishRename }) {
@@ -145,31 +158,27 @@ export function initGroupRename({ showModal, prepareRename, finishRename }) {
         busy = true;
         try {
             if (!await prepareRename(path)) return;
-            let confirmMerge = false;
-            while (true) {
-                const { response, data } = await putRename(path, name, confirmMerge);
-                if (response.status === 409 && data?.error === 'merge_required') {
-                    const destination = data.destination || renamedGroupPath(path, name);
-                    const count = Number(data.note_count) || 0;
-                    const existing = Number(data.destination_count) || 0;
-                    const confirmed = showModal
-                        ? await showModal(
-                            'Merge groups?',
-                            `${destination} already exists. Merge ${count} note${count === 1 ? '' : 's'} into it? ${existing} note${existing === 1 ? '' : 's'} already use that name.`,
-                            'Merge',
-                            'Cancel'
-                        )
-                        : true;
-                    if (!confirmed) return;
-                    confirmMerge = true;
-                    continue;
-                }
-                if (!response.ok) {
-                    throw new Error(data?.error || 'Could not rename this group.');
-                }
-                await finishRename(path, data.path || renamedGroupPath(path, name), data.notes || []);
-                return;
+            let result;
+            try {
+                result = await renameGroup(path, name, false);
+            } catch (error) {
+                if (error.status !== 409 || error.data?.error !== 'merge_required') throw error;
+                const { data } = error;
+                const destination = data.destination || renamedGroupPath(path, name);
+                const count = Number(data.note_count) || 0;
+                const existing = Number(data.destination_count) || 0;
+                const confirmed = showModal
+                    ? await showModal(
+                        'Merge groups?',
+                        `${destination} already exists. Merge ${count} note${count === 1 ? '' : 's'} into it? ${existing} note${existing === 1 ? '' : 's'} already use that name.`,
+                        'Merge',
+                        'Cancel'
+                    )
+                    : true;
+                if (!confirmed) return;
+                result = await renameGroup(path, name, true);
             }
+            await finishRename(path, result.path || renamedGroupPath(path, name), result.notes || []);
         } catch (error) {
             alert(error.message);
         } finally {

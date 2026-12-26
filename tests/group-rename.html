@@ -79,6 +79,10 @@ try {
     await tick();
     const dialog = document.querySelector('.rename-menu');
     check(dialog?.open, 'rename dialog');
+    check(dialog.classList.contains('wp-dialog'), 'rename uses standard dialog');
+    check(dialog.querySelector('.rename-close')?.classList.contains('wp-icon-button'), 'rename close button');
+    check(dialog.querySelector('.rename-cancel')?.classList.contains('wp-button--secondary'), 'rename cancel button');
+    check(dialog.querySelector('.rename-confirm')?.classList.contains('wp-button--primary'), 'rename confirm button');
     const rect = dialog.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;

@@ -7,8 +7,7 @@ Describe how public links, editable links, pinning, and the Default Published no
 ## Location
 
 - Top-level share and pin actions: `/Users/maxbisschop/dev/www/notes2/public/app.js`
-- Link and API helpers: `/Users/maxbisschop/dev/www/notes2/public/js/api.js`
-- Pin update helper: `/Users/maxbisschop/dev/www/notes2/public/js/pin-api.js`
+- [Browser API](../public/js/browser-api.md) for pinning, sharing and public defaults
 - URL helpers: `/Users/maxbisschop/dev/www/notes2/public/js/utils.js`
 - Public rendering target: `/Users/maxbisschop/dev/www/notes2/public.php`
 
@@ -39,7 +38,7 @@ Describe how public links, editable links, pinning, and the Default Published no
    - the default address can only be copied from the note that is currently Default Published
 6. If clipboard write fails:
    - the app falls back to `window.prompt()` so the user can copy the URL manually
-7. Pin actions call a dedicated `PUT` API branch and then refresh the local note state with the returned note payload.
+7. Pin actions call a dedicated `PUT` API branch. `applyPinState` applies pin metadata, preserves draft content, and advances the editor version only for a consecutive known change. Sharing/default responses use `applySharingState` and `applyPublicDefault`; deleted hashes cannot become the default through delayed responses.
 
 ## Edge Cases/Failure Modes
 
@@ -69,7 +68,6 @@ Describe how public links, editable links, pinning, and the Default Published no
 
 - `/Users/maxbisschop/dev/www/notes2/public/app.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/api.js`
-- `/Users/maxbisschop/dev/www/notes2/public/js/pin-api.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/utils.js`
 - `/Users/maxbisschop/dev/www/notes2/api/handlers/put.php`
 - `/Users/maxbisschop/dev/www/notes2/public.php`

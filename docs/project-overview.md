@@ -34,6 +34,7 @@ Document the overall structure of the Notes project so future feature docs have 
 2. The PHP entrypoints in `public/` include their implementations from the source root, keeping configuration and helpers outside the document root.
 3. `app.php` renders the authenticated application shell and loads `public/app.js` plus shared styles from `public/style.css`.
 4. `public/app.js` wires together the frontend modules in `public/js/` for note loading, editing, saving, search, tags, sharing, import, export, inspector behavior, and dotted-title grouping.
+   - [State operations](public/js/state-management.md) own related shared mutations; feature modules retain API, rendering, storage and timer effects.
 5. Frontend data operations call `public/api.php`, which includes the API implementation and dispatches to method-specific handlers in `api/handlers/`.
 6. API handlers use shared helpers in `api/` for sanitization, tags, settings, pinning, database access, and error formatting.
 7. `public/public/index.php` includes `public.php` to render a sanitized note in a read-only layout.

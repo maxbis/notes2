@@ -172,6 +172,18 @@ try {
             "GET api.php$query rejects the request without returning notes"
         );
     }
+    foreach (['POST', 'PUT', 'DELETE'] as $method) {
+        $invalid = request($testBaseUrl . '/api.php', $method, '{', [...$headers, 'Content-Type: application/json']);
+        assert_true($invalid['status'] === 400 && ($invalid['json']['error'] ?? '') === 'Invalid JSON'
+            && isset($invalid['json']['request_id']), "$method rejects malformed browser JSON");
+    }
+    foreach (['list' => 50, 'todos' => 20] as $view => $defaultLimit) {
+        $url = $testBaseUrl . '/api.php?view=' . $view;
+        $default = request($url, 'GET', null, $headers);
+        assert_true(($default['json']['query']['limit'] ?? null) === $defaultLimit, "$view keeps its default limit");
+        $invalid = request($url . '&limit=101', 'GET', null, $headers);
+        assert_true($invalid['status'] === 400, "$view rejects oversized pages");
+    }
     $list = request($testBaseUrl . '/api.php?view=list&limit=1', 'GET', null, $headers);
     assert_true(
         $list['status'] === 200 && is_array($list['json']['notes'] ?? null)

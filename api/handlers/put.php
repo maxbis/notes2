@@ -3,9 +3,7 @@
 // Note: database.php, error_handler.php, sanitize.php, config.php (HTML), and utils.php 
 // are already loaded by api.php, but we require them here for safety in case this file is called directly
 
-if (!function_exists('__notes_json_error') || !function_exists('__notes_db_fail')) {
-    require_once __DIR__ . '/../error_handler.php';
-}
+require_once __DIR__ . '/../browser_json.php';
 if (!function_exists('getDBConnection')) {
     require_once __DIR__ . '/../database.php';
 }
@@ -34,20 +32,17 @@ require_once __DIR__ . '/../note_groups.php';
 
 function handle_put(mysqli $conn): void {
     // Update existing note or settings (e.g. public_default_hash_id)
-    $data = json_decode(file_get_contents('php://input'), true);
-    if (!is_array($data) && json_last_error() !== JSON_ERROR_NONE) {
-        __notes_json_error(400, 'Invalid JSON');
-    }
+    $data = notes_request_data();
     if (array_key_exists('set_public_default', $data)) {
         $value = $data['set_public_default'];
         $hashId = (is_string($value) && $value !== '') ? $value : null;
         if (!save_public_default($conn, $hashId)) {
             __notes_json_error(409, 'Only a Published note can become Default Published');
         }
-        echo json_encode([
+        notes_send_json([
             'ok' => true,
             'public_default_hash_id' => $hashId
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        ]);
         return;
     }
     if (array_key_exists('set_sharing', $data) && is_array($data['set_sharing'] ?? null)) {
@@ -63,7 +58,7 @@ function handle_put(mysqli $conn): void {
 
         $note = change_note_sharing($conn, $hashId, $action);
         if (!$note) __notes_json_error(404, 'Note not found');
-        echo json_encode($note, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        notes_send_json($note);
         return;
     }
     if (array_key_exists('set_pinned', $data) && is_array($data['set_pinned'] ?? null)) {
@@ -79,8 +74,7 @@ function handle_put(mysqli $conn): void {
         $stmtPin->bind_param("is", $isPinned, $hashId);
         if (!$stmtPin->execute()) __notes_db_fail($conn, 'execute: update is_pinned');
         if ($stmtPin->affected_rows === 0) {
-            http_response_code(404);
-            echo json_encode(['error' => 'Note not found']);
+            notes_send_json(['error' => 'Note not found'], 404);
             return;
         }
 
@@ -90,20 +84,18 @@ function handle_put(mysqli $conn): void {
         if (!$stmtPinnedNote->execute()) __notes_db_fail($conn, 'execute: reload pinned note');
 
         $note = attach_tags_to_note($conn, fetch_assoc_from_stmt($stmtPinnedNote));
-        echo json_encode($note, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        notes_send_json($note);
         return;
     }
     try {
         if (isset($data['move_note'])) {
             [$status, $response] = move_note($conn, $data['move_note']);
-            http_response_code($status);
-            echo json_encode($response);
+            notes_send_json($response, $status);
             return;
         }
         if (isset($data['rename_group'])) {
             [$status, $response] = rename_note_group($conn, $data['rename_group']);
-            http_response_code($status);
-            echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            notes_send_json($response, $status);
             return;
         }
         update_note_content($conn, $data);
@@ -196,8 +188,7 @@ function update_note_content(mysqli $conn, array $data): void {
     $forceOverwrite = isset($data['force_overwrite']) && $data['force_overwrite'];
 
     if (!$forceOverwrite && $expectedVersion === null) {
-        http_response_code(400);
-        echo json_encode(['error' => 'expected_version is required']);
+        notes_send_json(['error' => 'expected_version is required'], 400);
         return;
     }
 
@@ -265,8 +256,7 @@ function update_note_content(mysqli $conn, array $data): void {
         return [200, normalize_note_sharing(attach_tags_to_note($conn, $note))];
     });
 
-    http_response_code($status);
-    echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    notes_send_json($response, $status);
 }
 
 function copy_overwritten_note(mysqli $conn, array $note): void {

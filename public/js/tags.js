@@ -1,48 +1,19 @@
-import state, { API_ENDPOINT } from './state.js';
-import { readJsonResponse } from './api.js';
+import state, { replaceDraftTags, replaceAvailableTags, touchAvailableTags, resetSearchState } from './state.js';
+import { normalizeSingleTag, normalizeTagList, tagsEqual } from './tag-values.js';
+export { normalizeTagList, tagsEqual } from './tag-values.js';
+import { getTags } from './api.js';
 import { escapeHtml } from './utils.js';
 
-const MAX_TAG_LENGTH = 64;
 const DEFAULT_VISIBLE_SIDEBAR_TAGS = 3;
 let tagChangeHandler = null;
-
-function normalizeSingleTag(tag) {
-    const normalized = String(tag ?? '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase()
-        .slice(0, MAX_TAG_LENGTH)
-        .trim();
-    return normalized;
-}
-
-export function normalizeTagList(tags) {
-    const unique = new Set();
-    for (const tag of Array.isArray(tags) ? tags : []) {
-        const normalized = normalizeSingleTag(tag);
-        if (normalized) unique.add(normalized);
-    }
-    return Array.from(unique).sort((a, b) => a.localeCompare(b));
-}
-
-export function tagsEqual(a, b) {
-    const left = normalizeTagList(a);
-    const right = normalizeTagList(b);
-    if (left.length !== right.length) return false;
-    return left.every((tag, index) => tag === right[index]);
-}
 
 export function getCurrentTags() {
     return normalizeTagList(state.currentTags);
 }
 
 export function setCurrentTags(tags) {
-    state.currentTags = normalizeTagList(tags);
+    replaceDraftTags(tags);
     renderTagEditor();
-}
-
-export function setSavedTags(tags) {
-    state.savedTags = normalizeTagList(tags);
 }
 
 export function addTag(tag) {
@@ -50,7 +21,7 @@ export function addTag(tag) {
     if (!normalized) return false;
     const next = normalizeTagList([...state.currentTags, normalized]);
     if (tagsEqual(next, state.currentTags)) return false;
-    state.currentTags = next;
+    replaceDraftTags(next);
     renderTagEditor();
     return true;
 }
@@ -59,13 +30,14 @@ export function removeTag(tag) {
     const normalized = normalizeSingleTag(tag);
     const next = normalizeTagList(state.currentTags.filter(value => value !== normalized));
     if (tagsEqual(next, state.currentTags)) return false;
-    state.currentTags = next;
+    replaceDraftTags(next);
     renderTagEditor();
     return true;
 }
 
 export function clearActiveTagFilters() {
     state.activeTagFilters = [];
+    resetSearchState();
     renderSidebarTagFilters();
 }
 
@@ -76,19 +48,13 @@ export function toggleActiveTagFilter(tag) {
     state.activeTagFilters = exists
         ? state.activeTagFilters.filter(value => value !== normalized)
         : normalizeTagList([...state.activeTagFilters, normalized]);
+    resetSearchState({ searchTerm: state.searchTerm });
     renderSidebarTagFilters();
     return true;
 }
 
 export function getActiveTagFilters() {
     return normalizeTagList(state.activeTagFilters);
-}
-
-export function noteMatchesActiveTags(note) {
-    const filters = getActiveTagFilters();
-    if (!filters.length) return true;
-    const tags = normalizeTagList(note?.tags || []);
-    return filters.every(tag => tags.includes(tag));
 }
 
 let tagRequest = null;
@@ -99,17 +65,12 @@ export async function refreshAvailableTags() {
     const request = new AbortController();
     tagRequest = request;
     try {
-        const response = await fetch(`${API_ENDPOINT}?view=tags`, { signal: request.signal });
-        const data = await readJsonResponse(response, 'availableTags');
+        const data = await getTags(request.signal);
         if (request.signal.aborted) return;
-        if (!response.ok || !Array.isArray(data?.tags)) {
-            throw new Error(data?.error || 'Invalid tag list');
+        if (!Array.isArray(data?.tags)) {
+            throw new Error('Invalid tag list');
         }
-        state.availableTags = data.tags.map(item => ({
-            tag: item.tag,
-            count: item.count,
-            lastUsedAt: item.last_used
-        }));
+        replaceAvailableTags(data.tags);
         tagLoadFailed = false;
     } catch (error) {
         if (request.signal.aborted) return;
@@ -120,17 +81,13 @@ export async function refreshAvailableTags() {
 }
 
 // Content-only autosaves change recency but do not require a new aggregate query.
-export function updateTagsAfterSave(note, forceRefresh = false) {
-    if (forceRefresh || !tagsEqual(state.savedTags, note.tags)) {
+export function updateTagsAfterSave(note, forceRefresh = false, previousTags = state.savedTags) {
+    if (forceRefresh || !tagsEqual(previousTags, note.tags)) {
         void refreshAvailableTags();
         return;
     }
     if (!state.savedTags.length) return;
-    for (const item of state.availableTags) {
-        if (state.savedTags.includes(item.tag) && note.updated_at > item.lastUsedAt) {
-            item.lastUsedAt = note.updated_at;
-        }
-    }
+    touchAvailableTags(note);
     renderSidebarTagFilters();
 }
 

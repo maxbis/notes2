@@ -1,0 +1,76 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Browser API and note summaries</title>
+<pre id="results"></pre>
+<script type="module">
+import * as api from '../public/js/api.js';
+import state, { updateNoteSummary, patchNoteSummaries } from '../public/js/state.js';
+
+const results = document.querySelector('#results');
+function check(condition, message) {
+    if (!condition) throw new Error(message);
+    results.textContent += 'PASS ' + message + '\n';
+}
+async function failure(request) {
+    try { await request; } catch (error) { return error; }
+    throw new Error('Expected request to fail');
+}
+
+try {
+    let params, options;
+    window.fetch = async (url, init) => {
+        params = new URL(url, location.href).searchParams;
+        options = init;
+        return Response.json({ notes: [] });
+    };
+    await api.listNotes({ limit: 20, cursor: 'a+/=', searchTerm: 'x & y', tags: ['a+b', 'é'], snippets: true });
+    check(params.get('cursor') === 'a+/=' && params.get('q') === 'x & y'
+        && params.getAll('tags[]').join() === 'a+b,é' && params.get('snippets') === 'match'
+        && !options.body && !options.headers, 'Search preserves repeated tags, cursor and special characters');
+    await api.listOpenTodos({ limit: 20, searchTerm: '' });
+    check(params.get('view') === 'todos' && params.get('q') === '' && !params.has('snippets'), 'Open todos query');
+    await api.getNoteVersion('abc');
+    check(params.get('id') === 'abc' && params.get('fields') === 'version,updated_at', 'Freshness projection');
+    await api.createNote({ title: 'é' }, { keepalive: true });
+    check(options.method === 'POST' && options.keepalive && options.headers['Content-Type'] === 'application/json'
+        && JSON.parse(options.body).title === 'é', 'Unload creates use JSON and keepalive');
+    await api.updateNote({ expected_version: 4, force_overwrite: false }, { keepalive: true });
+    check(options.method === 'PUT' && options.keepalive && JSON.parse(options.body).expected_version === 4,
+        'Unload updates preserve optimistic locking');
+    await api.setDefaultPublished(null);
+    check(JSON.parse(options.body).set_public_default === null, 'Clearing the default sends explicit null');
+    await api.updateNoteSharing('abc', 'publish');
+    check(JSON.parse(options.body).set_sharing.action === 'publish', 'Sharing retains the action envelope');
+
+    window.fetch = async () => Response.json({ error: 'Note not found' });
+    const missing = await failure(api.getNote('abc'));
+    check(missing instanceof api.ApiError && missing.status === 200 && missing.message === 'Note not found',
+        'Application errors reject even on HTTP success');
+    window.fetch = async () => Response.json({}, { status: 503 });
+    check((await failure(api.deleteNote('abc'))).message === 'HTTP 503', 'HTTP failures without error fields reject');
+    window.fetch = async () => new Response('<html>', { status: 409 });
+    const malformed = await failure(api.updateNote({}));
+    check(malformed.status === 409 && malformed.cause instanceof SyntaxError && !malformed.data,
+        'Invalid JSON cannot trigger overwrite');
+    const controller = new AbortController();
+    window.fetch = (_, { signal }) => new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason));
+    });
+    const pending = api.getNote('abc', controller.signal);
+    controller.abort();
+    check(await failure(pending) === controller.signal.reason, 'Cancellation propagates unchanged');
+
+    state.searchResults = [{ hash_id: 'a' }];
+    updateNoteSummary( { hash_id: 'a', content: '<p>Hello</p>', version: '4', updated_at: '2026-01-03' });
+    updateNoteSummary( { hash_id: 'b', is_pinned: '1', updated_at: '2026-01-01' });
+    updateNoteSummary( { hash_id: 'c', updated_at: '2026-01-02' });
+    patchNoteSummaries( 'a', { title: 'stale', version: 3 }, { onlyNewer: true });
+    check(state.notes.map(n => n.hash_id).join() === 'b,a,c' && state.searchResults.length === 1,
+        'Pinned first, then newest, without adding unrelated search results');
+    check([state.notes[1], state.searchResults[0]].every(n => n.version === 4 && n.preview === 'Hello'
+        && !('content' in n) && Array.isArray(n.tags)), 'Both collections keep summaries and reject stale metadata');
+    results.textContent += 'DONE';
+} catch (error) {
+    results.textContent += 'FAIL ' + error.stack;
+}
+</script>

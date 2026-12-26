@@ -10,7 +10,28 @@ function previewFromContent(content) {
     return `${plainText.slice(0, PREVIEW_LENGTH).trimEnd()}…`;
 }
 
+export function normalizePinnedFlag(note) {
+    return Number(note?.is_pinned) === 1 ? 1 : 0;
+}
+
+export function sortNotesByPinnedAndUpdated(notes) {
+    return [...notes].sort((left, right) => {
+        const pinnedDiff = normalizePinnedFlag(right) - normalizePinnedFlag(left);
+        if (pinnedDiff !== 0) return pinnedDiff;
+        return new Date(right.updated_at) - new Date(left.updated_at);
+    });
+}
+
+export function normalizeNote(note) {
+    return {
+        ...note,
+        tags: Array.isArray(note?.tags) ? [...note.tags] : [],
+        is_pinned: normalizePinnedFlag(note)
+    };
+}
+
 export function noteToSummary(note) {
+    const { tags, is_pinned } = normalizeNote(note);
     return {
         hash_id: note?.hash_id || '',
         public_token: note?.public_token || null,
@@ -19,27 +40,10 @@ export function noteToSummary(note) {
         preview: typeof note?.preview === 'string'
             ? note.preview
             : previewFromContent(note?.content || ''),
-        is_pinned: Number(note?.is_pinned) === 1 ? 1 : 0,
+        is_pinned,
         created_at: note?.created_at || null,
         updated_at: note?.updated_at || null,
         version: note?.version != null ? Number(note.version) : null,
-        tags: Array.isArray(note?.tags) ? note.tags : []
+        tags
     };
-}
-
-export function upsertNoteSummary(notes, note, prependIfMissing = true) {
-    const summaries = Array.isArray(notes) ? notes : [];
-    const summary = noteToSummary(note);
-    const index = summaries.findIndex(item => item.hash_id === summary.hash_id);
-
-    if (index === -1) {
-        if (prependIfMissing) summaries.unshift(summary);
-        return summary;
-    }
-
-    summaries[index] = {
-        ...summaries[index],
-        ...summary
-    };
-    return summaries[index];
 }

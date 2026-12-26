@@ -1,68 +1,95 @@
-// API calls and response handling
-import { API_ENDPOINT } from './state.js';
+// Browser API only. Callers own cancellation, retry policy and editor state.
+const API_ENDPOINT = 'api.php';
 
-/**
- * Set or clear the Default Published note (redirect when visiting public.php without ?id=).
- * @param {string|null} hashId - Note hash_id to set as default, or null to clear.
- */
-export async function setDefaultPublished(hashId) {
-    const response = await fetch(API_ENDPOINT, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ set_public_default: hashId })
-    });
-    const data = await readJsonResponse(response, 'setDefaultPublished');
-    if (!response.ok) {
-        throw new Error(data?.error || `HTTP ${response.status}`);
+export class ApiError extends Error {
+    constructor(status, data) {
+        super(data?.error || `HTTP ${status}`);
+        this.name = 'ApiError';
+        this.status = status;
+        this.data = data;
     }
-    return data;
 }
 
-export async function updateNoteSharing(hashId, action) {
-    const response = await fetch(API_ENDPOINT, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            set_sharing: {
-                hash_id: hashId,
-                action
-            }
-        })
-    });
-    const data = await readJsonResponse(response, 'updateNoteSharing');
-    if (!response.ok) {
-        throw new Error(data?.error || `HTTP ${response.status}`);
+async function request({ query, method, body, signal, keepalive }) {
+    const options = { signal, keepalive };
+    if (method) {
+        options.method = method;
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify(body);
     }
-    return data;
-}
 
-export async function setPinned(hashId, isPinned) {
-    const response = await fetch(API_ENDPOINT, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            set_pinned: {
-                hash_id: hashId,
-                is_pinned: isPinned
-            }
-        })
-    });
-    const data = await readJsonResponse(response, 'setPinned');
-    if (!response.ok) {
-        throw new Error(data?.error || `HTTP ${response.status}`);
-    }
-    return data;
-}
-
-export async function readJsonResponse(response, context = 'request') {
+    const url = query ? `${API_ENDPOINT}?${new URLSearchParams(query)}` : API_ENDPOINT;
+    const response = await fetch(url, options);
     const text = await response.text();
+    let data;
     try {
-        return JSON.parse(text);
-    } catch (e) {
-        const snippet = text.slice(0, 300);
-        const err = new Error(`[${context}] Expected JSON but got: ${snippet}`);
-        err.cause = e;
-        err.status = response.status;
-        throw err;
+        data = JSON.parse(text);
+    } catch (cause) {
+        const error = new Error(`Expected JSON from ${API_ENDPOINT} (HTTP ${response.status})`, { cause });
+        error.status = response.status;
+        throw error;
     }
+    if (!response.ok || data?.error) throw new ApiError(response.status, data);
+    return data;
+}
+
+export function listNotes({ limit, searchTerm, tags = [], cursor, snippets, signal }) {
+    const query = new URLSearchParams({ view: 'list', limit });
+    if (cursor) query.set('cursor', cursor);
+    if (searchTerm) query.set('q', searchTerm);
+    if (snippets) query.set('snippets', 'match');
+    tags.forEach(tag => query.append('tags[]', tag));
+    return request({ query, signal });
+}
+
+export function listOpenTodos({ limit, searchTerm, signal }) {
+    return request({ query: { view: 'todos', limit, q: searchTerm }, signal });
+}
+
+export function getNote(id, signal) {
+    return request({ query: { id }, signal });
+}
+
+export function getNoteVersion(id) {
+    return request({ query: { id, fields: 'version,updated_at' } });
+}
+
+export function getTags(signal) {
+    return request({ query: { view: 'tags' }, signal });
+}
+
+export function getGroups() {
+    return request({ query: { view: 'groups' } });
+}
+
+export function createNote(body, { keepalive } = {}) {
+    return request({ method: 'POST', body, keepalive });
+}
+
+export function updateNote(body, { keepalive } = {}) {
+    return request({ method: 'PUT', body, keepalive });
+}
+
+export function deleteNote(hashId) {
+    return request({ method: 'DELETE', body: { hash_id: hashId } });
+}
+
+export function moveNote(hashId, title, version) {
+    return updateNote({ move_note: { hash_id: hashId, title, expected_version: version } });
+}
+
+export function renameGroup(path, name, confirmMerge) {
+    return updateNote({ rename_group: { path, name, confirm_merge: confirmMerge } });
+}
+
+export function setDefaultPublished(hashId) {
+    return updateNote({ set_public_default: hashId });
+}
+
+export function updateNoteSharing(hashId, action) {
+    return updateNote({ set_sharing: { hash_id: hashId, action } });
+}
+
+export function setPinned(hashId, isPinned) {
+    return updateNote({ set_pinned: { hash_id: hashId, is_pinned: isPinned } });
 }

@@ -23,7 +23,7 @@ Document how notes are imported from Markdown and exported through the browser p
 
 1. The import button opens a hidden file input restricted to markdown-like file types.
 2. When a file is selected:
-   - the current dirty note is saved first when needed
+   - the current dirty note is saved first when needed; import stops before creation if saving fails or newer unsaved edits remain
    - the file content is read as text
    - Markdown is converted to HTML with `marked`
    - the imported note title defaults to the file basename

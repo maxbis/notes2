@@ -1,3 +1,4 @@
+import { normalizePinnedFlag } from './note-summary.js';
 import { visibleNoteContent } from './search-highlights.js';
 import state from './state.js';
 import { readDraft } from './draft.js';
@@ -165,7 +166,7 @@ export function renderInspector(snapshot) {
     const updatedAt = state.currentNote?.updated_at || '';
     const createdAt = state.currentNote?.created_at || '';
     const version = state.currentNote?.version != null ? String(state.currentNote.version) : 'Draft';
-    const isPinned = Number(state.currentNote?.is_pinned) === 1;
+    const isPinned = normalizePinnedFlag(state.currentNote) === 1;
     setText('inspectorWordCount', String(metrics.wordCount));
     setText('inspectorReadingTime', `${metrics.readingMinutes} min`);
     setText('inspectorCharCount', metrics.charCount.toLocaleString());

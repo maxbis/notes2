@@ -33,6 +33,7 @@ Define which source areas need documentation next, where those docs should live 
 - Current coverage:
   - project overview, app shell, core JS flows, API contract, sanitization, schema, and public view docs now exist
   - `docs/js/save-behavior.md` remains the focused save deep-dive
+  - `docs/public/js/state-management.md` covers state ownership, operations, invariants and extension examples
 
 - Remaining documentation gaps:
   - first-pass coverage is now in place for the main runtime areas

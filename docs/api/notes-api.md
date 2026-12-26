@@ -6,6 +6,8 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 
 ## Location
 
+The [browser API client](../public/js/browser-api.md) calls the cookie-authenticated handlers. They share [browser_json.php](../../api/browser_json.php) for decoding write bodies and emitting JSON. Invalid JSON and scalar bodies receive HTTP 400. The external endpoint keeps its own authentication, payload limits and error format.
+
 - API entrypoint: `/Users/maxbisschop/dev/www/notes2/api.php`
 - External write API implementation: `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
 - Environment loader: `/Users/maxbisschop/dev/www/notes2/api/environment.php`

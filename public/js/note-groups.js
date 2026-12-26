@@ -1,3 +1,16 @@
+import { getGroups } from './api.js';
+
+export async function loadGroups() {
+    const { groups } = await getGroups();
+    const names = new Map();
+    for (const raw of groups) {
+        const name = raw.trim();
+        const key = name.toLowerCase();
+        if (key && !names.has(key)) names.set(key, name);
+    }
+    return [...names.values()];
+}
+
 export function splitTitle(raw) {
     const title = (raw || '').trim();
     const first = title.indexOf('.');

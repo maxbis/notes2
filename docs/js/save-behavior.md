@@ -33,6 +33,7 @@ Describe how note saves work during normal editing, context switches, and page e
 2. Normal saves are serialized.
    - `saveNote()` does not allow overlapping network saves.
    - If a save is already running, later save requests are coalesced and run after the current save completes.
+   - `state.js` coalesces queue flags and applies acknowledgements; `save.js` owns promise execution, timers, API calls and rendering.
    - Each save reads the latest draft. If the edit revision changes during a request, the response updates the saved baseline and the editor checks the newer draft against it.
    - Selecting another note or starting a new one waits for pending edits to save. A failed save or remaining changes keep the current note open.
 
@@ -68,6 +69,8 @@ Describe how note saves work during normal editing, context switches, and page e
   - the normal path should create it through the standard queued save flow
   - placeholder-only notes are ignored until the user enters meaningful content
   - unload behavior remains a best-effort fallback, not the primary creation mechanism
+
+The [state architecture](../public/js/state-management.md) describes draft generations, replay reconciliation, timer ownership and baseline invariants. Resetting a draft invalidates old acknowledgements and queued overwrite flags while allowing a running save and its waiters to settle.
 
 ## Related Files
 

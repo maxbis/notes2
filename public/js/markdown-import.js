@@ -1,5 +1,5 @@
-import state, { API_ENDPOINT } from './state.js';
-import { readJsonResponse } from './api.js';
+import state from './state.js';
+import { createNote } from './api.js';
 import { stripHtmlTags } from './utils.js';
 import { selectNote, loadNotes } from './notes.js';
 
@@ -64,35 +64,18 @@ export function convertMarkdownToHtml(markdown) {
     return html;
 }
 
-async function createImportedNote(title, content) {
-    const response = await fetch(API_ENDPOINT, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ title, content })
-    });
-
-    const savedNote = await readJsonResponse(response, 'importMarkdown:create');
-    if (!response.ok || savedNote?.error) {
-        throw new Error(savedNote?.error || `HTTP ${response.status}`);
-    }
-
-    return savedNote;
-}
-
 async function importMarkdownFile(file) {
     if (!file) return;
 
     if (state.hasUnsavedChanges && saveNote) {
-        await saveNote(false);
+        if (!await saveNote(false) || state.hasUnsavedChanges) return;
     }
 
     const sourceText = await file.text();
     const html = convertMarkdownToHtml(sourceText);
     const title = baseNameFromFile(file.name);
 
-    const savedNote = await createImportedNote(title, html);
+    const savedNote = await createNote({ title, content: html });
     await loadNotes();
     await selectNote(savedNote.hash_id);
 }

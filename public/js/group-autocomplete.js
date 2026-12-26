@@ -1,16 +1,4 @@
-import { API_ENDPOINT } from './state.js';
-
-export async function loadGroups() {
-    const response = await fetch(API_ENDPOINT + '?view=groups');
-    if (!response.ok) throw new Error('Could not load note groups.');
-    const names = new Map();
-    for (const raw of (await response.json()).groups) {
-        const name = raw.trim();
-        const key = name.toLowerCase();
-        if (key && !names.has(key)) names.set(key, name);
-    }
-    return [...names.values()];
-}
+import { loadGroups } from './note-groups.js';
 
 export function initGroupAutocomplete() {
     const input = document.getElementById('noteTitle');

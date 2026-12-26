@@ -3,9 +3,7 @@
 // Note: database.php and error_handler.php are already loaded by api.php,
 // but we require them here for safety in case this file is called directly
 
-if (!function_exists('__notes_json_error') || !function_exists('__notes_db_fail')) {
-    require_once __DIR__ . '/../error_handler.php';
-}
+require_once __DIR__ . '/../browser_json.php';
 if (!function_exists('getDBConnection') || !function_exists('fetch_assoc_from_stmt')) {
     require_once __DIR__ . '/../database.php';
 }
@@ -177,8 +175,8 @@ function notes_open_todos_from_note(array $note, string $query = ''): array {
     return $results;
 }
 
-function handle_open_todos(mysqli $conn): void {
-    $rawLimit = $_GET['limit'] ?? '20';
+function notes_search_params(bool $todos): array {
+    $rawLimit = $_GET['limit'] ?? ($todos ? 20 : 50);
     if (!is_scalar($rawLimit) || !preg_match('/^\d+$/', (string)$rawLimit)) {
         __notes_json_error(400, 'Invalid limit');
     }
@@ -189,13 +187,20 @@ function handle_open_todos(mysqli $conn): void {
 
     $rawQuery = $_GET['q'] ?? '';
     if (!is_scalar($rawQuery)) {
-        __notes_json_error(400, 'Invalid todo search query');
+        __notes_json_error(400, $todos ? 'Invalid todo search query' : 'Invalid search query');
     }
     $query = preg_replace('/\s+/u', ' ', trim((string)$rawQuery)) ?? '';
     $queryLength = function_exists('mb_strlen') ? mb_strlen($query, 'UTF-8') : strlen($query);
     if ($queryLength > 200) {
-        __notes_json_error(400, 'Todo search query must be 200 characters or fewer');
+        __notes_json_error(400, $todos
+            ? 'Todo search query must be 200 characters or fewer'
+            : 'Search query must be 200 characters or fewer');
     }
+    return [$limit, $query];
+}
+
+function handle_open_todos(mysqli $conn): void {
+    [$limit, $query] = notes_search_params(todos: true);
 
     $result = $conn->query("
         SELECT id, hash_id, title, content, updated_at
@@ -221,7 +226,7 @@ function handle_open_todos(mysqli $conn): void {
         }
     }
 
-    echo json_encode([
+    notes_send_json([
         'notes' => $todos,
         'has_more' => $hasMore,
         'query' => [
@@ -229,7 +234,7 @@ function handle_open_todos(mysqli $conn): void {
             'limit' => $limit,
             'mode' => 'open_todos',
         ],
-    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    ]);
 }
 
 function notes_list_cursor($raw): array {
@@ -246,26 +251,7 @@ function notes_list_cursor($raw): array {
 }
 
 function handle_notes_list(mysqli $conn): void {
-    $rawLimit = $_GET['limit'] ?? '50';
-    if (!is_scalar($rawLimit) || !preg_match('/^\d+$/', (string)$rawLimit)) {
-        __notes_json_error(400, 'Invalid limit');
-    }
-    $limit = (int)$rawLimit;
-    if ($limit < 1 || $limit > 100) {
-        __notes_json_error(400, 'Limit must be between 1 and 100');
-    }
-
-    $rawQuery = $_GET['q'] ?? '';
-    if (!is_scalar($rawQuery)) {
-        __notes_json_error(400, 'Invalid search query');
-    }
-    $query = preg_replace('/\s+/u', ' ', trim((string)$rawQuery)) ?? '';
-    $queryLength = function_exists('mb_strlen')
-        ? mb_strlen($query, 'UTF-8')
-        : strlen($query);
-    if ($queryLength > 200) {
-        __notes_json_error(400, 'Search query must be 200 characters or fewer');
-    }
+    [$limit, $query] = notes_search_params(todos: false);
 
     $rawSnippetMode = $_GET['snippets'] ?? '';
     if (!is_scalar($rawSnippetMode)) {
@@ -374,7 +360,7 @@ function handle_notes_list(mysqli $conn): void {
     unset($note);
 
     $publicDefaultHashId = get_setting($conn, 'public_default_hash_id');
-    echo json_encode([
+    notes_send_json([
         'notes' => $notes,
         'next_cursor' => $nextCursor,
         'public_default_hash_id' => $publicDefaultHashId !== null && $publicDefaultHashId !== ''
@@ -386,7 +372,7 @@ function handle_notes_list(mysqli $conn): void {
             'tags' => $tags,
             'limit' => $limit,
         ],
-    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    ]);
 }
 
 function handle_available_tags(mysqli $conn): void {
@@ -408,7 +394,7 @@ function handle_available_tags(mysqli $conn): void {
             'last_used' => $row['last_used'],
         ];
     }
-    echo json_encode(['tags' => $tags], JSON_UNESCAPED_UNICODE);
+    notes_send_json(['tags' => $tags]);
 }
 
 function handle_get(mysqli $conn): void {
@@ -429,7 +415,7 @@ function handle_get(mysqli $conn): void {
         if (!$stmt->execute()) __notes_db_fail($conn, 'execute: select by hash_id');
 
         $note = normalize_note_sharing(attach_tags_to_note($conn, fetch_assoc_from_stmt($stmt)));
-        echo json_encode($note ? $note : ['error' => 'Note not found'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        notes_send_json($note ? $note : ['error' => 'Note not found']);
     } elseif (($_GET['view'] ?? '') === 'groups') {
         // Count parents across all their children. Match splitTitle's decimal
         // and empty segment rules without returning individual note titles.
@@ -444,7 +430,7 @@ function handle_get(mysqli $conn): void {
         ) paths WHERE prefix <> '' AND prefix NOT LIKE '.%' AND prefix NOT LIKE '%.'
         GROUP BY BINARY prefix ORDER BY uses_count DESC, path");
         if (!$result) __notes_db_fail($conn, 'select group prefixes');
-        echo json_encode(['groups' => array_column($result->fetch_all(MYSQLI_ASSOC), 'path')]);
+        notes_send_json(['groups' => array_column($result->fetch_all(MYSQLI_ASSOC), 'path')]);
     } elseif (($_GET['view'] ?? '') === 'tags') {
         handle_available_tags($conn);
     } elseif (isset($_GET['view']) && $_GET['view'] === 'todos') {

@@ -135,7 +135,6 @@ export function formatHtmlModeTextarea() {
     const formatted = formatHtmlForDisplay(htmlEl.value);
     htmlEl.value = formatted;
     state.htmlModeRawHtml = formatted;
-    state.htmlModeDirty = true;
 }
 
 function updateHtmlModeToolbar(isHtmlModeActive) {
@@ -160,7 +159,6 @@ export function setEditorHtml(html) {
     const htmlEl = document.getElementById('noteContentHtml');
     const raw = String(html ?? '').trim();
     state.htmlModeRawHtml = raw === '' ? EMPTY_EDITOR_HTML : raw;
-    state.htmlModeDirty = false;
 
     if (editor) {
         editor.innerHTML = state.htmlModeRawHtml;
@@ -184,7 +182,6 @@ export function setHtmlMode(enabled, { focus = true } = {}) {
     if (!editor || !htmlEl || !btn) return;
 
     if (state.isHtmlMode) {
-        state.htmlModeDirty = false;
         state.htmlModeRawHtml = serializePreservingWhitespace(editor);
         htmlEl.value = formatHtmlForDisplay(state.htmlModeRawHtml);
         htmlEl.hidden = false;

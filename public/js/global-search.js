@@ -1,5 +1,4 @@
-import { API_ENDPOINT } from './state.js';
-import { readJsonResponse } from './api.js';
+import { listNotes, listOpenTodos } from './api.js';
 import { applySearchHighlights, visibleNoteContent } from './search-highlights.js';
 
 const SEARCH_DELAY_MS = 250;
@@ -234,23 +233,17 @@ export function initGlobalSearch({ onSelect }) {
 
         if (requestController) requestController.abort();
         requestController = new AbortController();
+        const { signal } = requestController;
         setMessage('Searching…', 'global-search-message--loading');
         try {
-            const params = new URLSearchParams({
-                view: intent.mode === 'todos' ? 'todos' : 'list',
-                limit: String(RESULT_LIMIT),
-                q: intent.term
-            });
-            if (intent.mode === 'notes') params.set('snippets', 'match');
-            const response = await fetch(`${API_ENDPOINT}?${params.toString()}`, {
-                signal: requestController.signal
-            });
-            const data = await readJsonResponse(response, 'globalSearch');
-            if (!response.ok || data?.error) throw new Error(data?.error || `HTTP ${response.status}`);
-            if (intent.query !== getSearchIntent(input.value).query) return;
+            const options = { limit: RESULT_LIMIT, searchTerm: intent.term, signal };
+            const data = intent.mode === 'todos'
+                ? await listOpenTodos(options)
+                : await listNotes({ ...options, snippets: true });
+            if (signal.aborted || intent.query !== getSearchIntent(input.value).query) return;
             renderResults(Array.isArray(data?.notes) ? data.notes : [], intent, data?.has_more === true);
         } catch (error) {
-            if (error?.name === 'AbortError') return;
+            if (signal.aborted || error?.name === 'AbortError') return;
             console.error('Global search failed:', error);
             setMessage('Search is unavailable. Please try again.');
         }

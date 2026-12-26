@@ -6,6 +6,8 @@
 <button id="shareLinkBtn">Sharing</button>
 <button id="editLinkBtn">Edit link</button>
 <button id="pinNoteBtn">Pin</button>
+<button id="importMarkdownBtn">Import</button>
+<input id="importMarkdownInput" type="file" hidden>
 <input id="searchInput">
 <div id="notesList"></div>
 <div id="staleBanner" hidden></div>
@@ -38,11 +40,12 @@
 <script type="module">
 import state from '../public/js/state.js';
 import { getEditorHtml } from '../public/js/editor.js';
-import { refreshCurrentNote } from '../public/js/notes.js';
+import { deleteNote, refreshCurrentNote } from '../public/js/notes.js';
 import { saveBeforeUnload, saveNote } from '../public/js/save.js';
 import { setCurrentTags } from '../public/js/tags.js';
 
 const byId = id => document.getElementById(id);
+window.marked = { setOptions() {}, parse: () => '<p>Imported Markdown</p>' };
 const first = {
     hash_id: 'first', title: 'First note', content: '<p>First body</p>', tags: ['first tag'],
     is_pinned: 0, version: 1, updated_at: '2026-12-01T10:00:00Z'
@@ -55,6 +58,7 @@ const notes = new Map([[first.hash_id, first], [second.hash_id, second]]);
 const requests = [];
 const writes = [];
 const pendingReads = new Map();
+const pendingLists = [];
 const clipboard = [];
 const alerts = [];
 const dialogOpen = () => byId('modalOverlay').getAttribute('aria-hidden') === 'false';
@@ -83,7 +87,14 @@ window.fetch = async (value, options = {}) => {
         request.receive();
         return request.response;
     }
-    if (url.searchParams.get('view') === 'list') return json({ notes: [...notes.values()] });
+    if (url.searchParams.get('view') === 'list') {
+        const request = pendingLists.shift();
+        if (request) {
+            request.receive({ signal: options.signal });
+            return request.response;
+        }
+        return json({ notes: [...notes.values()] });
+    }
     return json({ tags: [] });
 };
 
@@ -333,6 +344,204 @@ document.addEventListener('DOMContentLoaded', async () => {
         await waitFor(() => !state.saveQueue.runnerPromise);
         check(state.originalVersion === 3 && state.savedTitle === remoteDraft.title && !dialogOpen(),
             'Cancelling reconciliation loads the remote note without overwriting it');
+        editTitle('Local overwrite');
+        const conflictWrite = holdWrite();
+        const forcedWrite = holdWrite();
+        const saving = saveNote(true);
+        await conflictWrite.received;
+        conflictWrite.finish({ error: 'conflict', server_version: 4, behind_by: 1 }, 409);
+        await waitFor(dialogOpen);
+        byId('modalConfirmBtn').click();
+        const forced = await forcedWrite.received;
+        check(forced.force_overwrite === true && forced.expected_version === 3 && forced.title === 'Local overwrite',
+            'Explicit overwrite retries the original draft with its version');
+        forcedWrite.finish({ ...remoteDraft, title: forced.title, version: 5 });
+        check(await saving && state.originalVersion === 5 && !state.hasUnsavedChanges, 'Overwrite updates saved baseline');
+
+        const failedDelete = holdWrite();
+        const deleting = deleteNote();
+        await waitFor(dialogOpen);
+        byId('modalConfirmBtn').click();
+        await failedDelete.received;
+        failedDelete.finish({}, 503);
+        await deleting;
+        check(state.currentNote?.hash_id === remoteDraft.hash_id, 'HTTP delete failure retains the editor');
+        const successfulDelete = holdWrite();
+        const retry = deleteNote();
+        await waitFor(dialogOpen);
+        byId('modalConfirmBtn').click();
+        const deleted = await successfulDelete.received;
+        successfulDelete.finish({ success: true });
+        await retry;
+        check(deleted.hash_id === remoteDraft.hash_id && !state.notes.some(n => n.hash_id === deleted.hash_id),
+            'Confirmed delete removes the saved note');
+        await window.selectNote(first.hash_id);
+        const cleanSave = holdWrite();
+        const cleanSaving = saveNote(false, true);
+        await cleanSave.received;
+        await byId('newNoteBtn').click();
+        editTitle('Different draft while clean save is pending');
+        cleanSave.finish({ ...publishedFirst, version: 8 });
+        check(!await cleanSaving && state.currentNote === null && state.hasUnsavedChanges
+            && state.savedTitle === '' && byId('noteTitle').value.startsWith('Different draft'),
+            'A late normal save cannot activate a note after the editor starts another draft');
+        // Clear this synthetic draft locally through the same confirmed discard flow.
+        const discard = deleteNote();
+        await waitFor(dialogOpen);
+        byId('modalConfirmBtn').click();
+        await discard;
+        await window.selectNote(first.hash_id);
+
+        const delayedSelection = holdRequest();
+        pendingReads.set(second.hash_id, delayedSelection);
+        const selecting = window.selectNote(second.hash_id);
+        await delayedSelection.received;
+        check(state.currentNote.hash_id === first.hash_id && state.selectedNoteHashId === first.hash_id
+            && state.pendingNoteHashId === second.hash_id,
+            'Loading another note keeps active and selected IDs consistent');
+        delayedSelection.finish(remoteSecond);
+        await selecting;
+        await window.selectNote(first.hash_id);
+
+        editTitle('Save before delete');
+        const saveBeforeDelete = holdWrite();
+        const writingBeforeDelete = saveNote(false);
+        await saveBeforeDelete.received;
+        const deleteAfterSave = holdWrite();
+        const deletingDuringSave = deleteNote();
+        await waitFor(dialogOpen);
+        byId('modalConfirmBtn').click();
+        const writeCount = writes.length;
+        await nextTurn();
+        check(writes.length === writeCount, 'Deletion waits for an in-flight save before sending DELETE');
+        const firstBeforeDelete = { ...publishedFirst, title: 'Save before delete', version: 8 };
+        notes.set(first.hash_id, firstBeforeDelete);
+        saveBeforeDelete.finish(firstBeforeDelete);
+        await writingBeforeDelete;
+        await deleteAfterSave.received;
+        await window.selectNote(second.hash_id);
+        deleteAfterSave.finish({ success: true });
+        await deletingDuringSave;
+        check(state.currentNote.hash_id === second.hash_id && !state.notes.some(n => n.hash_id === first.hash_id),
+            'A delayed delete response leaves a newer active note intact');
+        await window.selectNote(first.hash_id);
+        check(state.currentNote.hash_id === second.hash_id,
+            'Deleted notes cannot be reselected through a stale sidebar or link');
+
+        const grouped = { ...second, title: 'Race.Group', version: 10 };
+        notes.set(second.hash_id, grouped);
+        await window.selectNote(second.hash_id);
+        const header = document.querySelector('.note-group-header[data-group="race"]');
+        header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+        document.querySelector('.group-rename-menu button').click();
+        await waitFor(() => document.querySelector('.rename-menu')?.open);
+        document.querySelector('#renameGroupName').value = 'Renamed';
+        const groupWrite = holdWrite();
+        document.querySelector('.rename-confirm').click();
+        await groupWrite.received;
+        editTitle('Race.Local title during rename');
+        byId('noteContent').innerHTML = '<p>Local content during rename</p>';
+        byId('noteContent').dispatchEvent(new Event('input'));
+        const renamed = { ...grouped, title: 'Renamed.Group', version: 11 };
+        notes.set(second.hash_id, renamed);
+        groupWrite.finish({ ok: true, path: 'Renamed', notes: [renamed] });
+        await waitFor(() => state.originalVersion === 11);
+        await nextTurn();
+        check(state.hasUnsavedChanges && state.savedTitle === renamed.title && state.savedContent === second.content
+            && byId('noteTitle').value === 'Race.Local title during rename'
+            && getEditorHtml() === '<p>Local content during rename</p>',
+            'Group rename acknowledges metadata without replacing edits typed during the request');
+        const importFile = () => {
+            const transfer = new DataTransfer();
+            transfer.items.add(new File(['# Imported'], 'sample.md', { type: 'text/markdown' }));
+            byId('importMarkdownInput').files = transfer.files;
+            byId('importMarkdownInput').dispatchEvent(new Event('change'));
+        };
+        const failedImportSave = holdWrite();
+        const beforeImport = writes.length;
+        importFile();
+        await failedImportSave.received;
+        failedImportSave.finish({ error: 'Test failure' }, 500);
+        await waitFor(() => !state.saveQueue.runnerPromise);
+        await nextTurn();
+        check(state.hasUnsavedChanges && writes.length === beforeImport + 1
+            && getEditorHtml() === '<p>Local content during rename</p>',
+            'Markdown import stops before creation when saving the current draft fails');
+        const saveForImport = holdWrite();
+        const importedCreate = holdWrite();
+        importFile();
+        const saveForImportBody = await saveForImport.received;
+        const savedBeforeImport = { ...renamed, ...saveForImportBody, version: 12 };
+        notes.set(second.hash_id, savedBeforeImport);
+        saveForImport.finish(savedBeforeImport);
+        const importedBody = await importedCreate.received;
+        const imported = { ...second, ...importedBody, hash_id: 'imported-fixture', version: 1 };
+        notes.set(imported.hash_id, imported);
+        importedCreate.finish(imported);
+        await waitFor(() => state.currentNote?.hash_id === imported.hash_id);
+        check(state.savedTitle === 'sample' && state.savedContent === '<p>Imported Markdown</p>'
+            && !state.hasUnsavedChanges, 'Markdown import activates the saved import through the shared lifecycle');
+        clearTimeout(state.autoSaveTimer);
+        clearTimeout(state.changeCheckTimer);
+        const oldSearch = holdRequest();
+        pendingLists.push(oldSearch);
+        byId('searchInput').value = 'old query';
+        byId('searchInput').dispatchEvent(new Event('input'));
+        const oldSearchRequest = await oldSearch.received;
+        const latestSearch = holdRequest();
+        pendingLists.push(latestSearch);
+        byId('searchInput').value = 'latest query';
+        byId('searchInput').dispatchEvent(new Event('input'));
+        await latestSearch.received;
+        latestSearch.finish({ notes: [imported], next_cursor: 'next-results' });
+        await waitFor(() => !state.isNotesQueryLoading);
+        oldSearch.finish({ notes: [savedBeforeImport], next_cursor: 'obsolete' });
+        await nextTurn();
+        check(oldSearchRequest.signal.aborted && state.searchTerm === 'latest query'
+            && state.searchResults.length === 1 && state.searchResults[0].hash_id === imported.hash_id
+            && state.searchCursor === 'next-results',
+            'A cancelled search response cannot replace newer query results or their cursor');
+        byId('searchInput').value = '';
+        byId('searchInput').dispatchEvent(new Event('input'));
+        check(state.searchResults === null && state.searchCursor === null && !state.isNotesQueryLoading,
+            'Clearing search resets filtered results, pagination and loading together');
+        byId('newNoteBtn').click();
+        editTitle('Draft created during unload');
+        const unloadCreating = holdWrite();
+        const pendingUnloadCreate = saveBeforeUnload();
+        const unloadCreatingBody = await unloadCreating.received;
+        const deleteUnloadDraft = holdWrite();
+        const discardingUnloadDraft = deleteNote();
+        await waitFor(dialogOpen);
+        byId('modalConfirmBtn').click();
+        await nextTurn();
+        check(state.newNoteHashId === unloadCreatingBody.hash_id,
+            'Discard waits for an in-flight unload create without losing its draft identity');
+        unloadCreating.finish({ ...unloadCreatingBody, version: 1, updated_at: first.updated_at });
+        await pendingUnloadCreate;
+        const deleteUnloadBody = await deleteUnloadDraft.received;
+        deleteUnloadDraft.finish({ success: true });
+        await discardingUnloadDraft;
+        check(deleteUnloadBody.hash_id === unloadCreatingBody.hash_id
+            && !state.notes.some(n => n.hash_id === unloadCreatingBody.hash_id),
+            'Discard deletes a draft created by a pending unload request');
+
+        byId('newNoteBtn').click();
+        editTitle('Uncertain draft to discard');
+        const uncertainCreate = holdWrite();
+        const uncertainSaving = saveNote(false);
+        const uncertainBody = await uncertainCreate.received;
+        uncertainCreate.loseResponse();
+        await uncertainSaving;
+        const deleteUncertain = holdWrite();
+        const discardingUncertain = deleteNote();
+        await waitFor(dialogOpen);
+        byId('modalConfirmBtn').click();
+        const deleteUncertainBody = await deleteUncertain.received;
+        deleteUncertain.finish({ success: true });
+        await discardingUncertain;
+        check(deleteUncertainBody.hash_id === uncertainBody.hash_id && state.newNoteHashId === null,
+            'Discard removes an uncertain create by its stable ID instead of leaving a possible server note');
         byId('results').dataset.status = 'passed';
     } catch (error) {
         byId('results').dataset.status = 'failed';

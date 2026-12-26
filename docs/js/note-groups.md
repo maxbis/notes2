@@ -56,7 +56,7 @@ Document how note titles encode a three-level name with `.` separators, how the 
    - Subgroups render inside their parent and keep independent collapse state.
    - The All notes view shows the full stored title and does not nest folders.
 
-5. Title autocomplete uses `GET api.php?view=groups`.
+5. Title autocomplete and the move menu share `loadGroups()` in `note-groups.js`. It calls `getGroups()` in the [browser API](../public/js/browser-api.md) and deduplicates trimmed paths case-insensitively while retaining the first spelling.
    - Typing a prefix before the first `.` suggests matching parent groups and inserts `Group.`.
    - Typing after `Group.` suggests matching subgroups of that parent and inserts `Group.Subgroup.`.
    - Completion stops once the caret is past the second separator, because that remainder is the note title.
@@ -84,7 +84,7 @@ Document how note titles encode a three-level name with `.` separators, how the 
    - Renaming a subgroup updates only that subgroup and keeps the parent name.
    - The server finds matching notes with the same split rules as `splitTitle()`, then rewrites each title with the move rules, including `..` for dotted display titles.
    - When the destination name already exists, the API returns `merge_required` until the client confirms the merge.
-   - After a successful rename, collapse keys move to the new path, the list reloads, and the open note refreshes when it belonged to the renamed group.
+   - After a successful rename, collapse keys move to the new path and the list reloads. `applyGroupRename` updates consecutive title/version metadata for the active note without reloading its content. A locally edited title is preserved; an unchanged title input follows the renamed baseline. Unexplained version gaps show stale state and permit a guarded refresh only when clean.
 
 9. The external write API stores the same title convention.
    - `group` may be one segment or `Parent.Subgroup`.

@@ -6,7 +6,7 @@ Document how tags are normalized and edited, how tag-based filtering works, and 
 
 ## Location
 
-- Tag state and UI: `/Users/maxbisschop/dev/www/notes2/public/js/tags.js`
+- Tag UI: `/Users/maxbisschop/dev/www/notes2/public/js/tags.js`
 - Inspector rendering: `/Users/maxbisschop/dev/www/notes2/public/js/inspector.js`
 - Save-state indicators: `/Users/maxbisschop/dev/www/notes2/public/js/indicators.js`
 
@@ -25,7 +25,7 @@ Document how tags are normalized and edited, how tag-based filtering works, and 
 
 ## Flow/Behavior
 
-1. Tags are normalized on every read and write.
+1. Tags are normalized on every read and write through pure `tag-values.js` helpers. `tags.js` retains compatibility exports for readers, while [state operations](../public/js/state-management.md) own draft/baseline/catalog writes.
    - tags are trimmed, collapsed for whitespace, lowercased, deduplicated, length-limited, and sorted
 2. The app stores two tag baselines:
    - `currentTags` for the active draft

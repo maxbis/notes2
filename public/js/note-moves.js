@@ -1,6 +1,5 @@
 import state from './state.js';
-import { loadGroups } from './group-autocomplete.js';
-import { groupPath, movedTitle, splitTitle } from './note-groups.js';
+import { loadGroups, groupPath, movedTitle, splitTitle } from './note-groups.js';
 
 const label = path => path.replace('.', ' → ');
 

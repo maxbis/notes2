@@ -40,7 +40,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
    - If the URL contains `?note=...`, the frontend requests that note directly.
    - Otherwise the first metadata summary is selected.
    - Selection fetches complete content from `api.php?id=...` before populating the editor.
-   - While selection is loading, editor inputs are disabled.
+   - While selection is loading, editor inputs are disabled. `pendingNoteHashId` holds the target; active and selected IDs continue to identify the acknowledged note.
    - A newer selection aborts the previous request and stale responses are ignored.
    - The selected note is also synced back into the URL.
 
@@ -64,7 +64,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
    - New notes use `POST` and are skipped when the draft is only the placeholder note.
    - Existing notes use `PUT` with `expected_version` for optimistic locking.
    - After a successful save, `currentNote` keeps the complete payload while sidebar collections receive normalized summaries.
-   - Local ordering, timestamps, search results, and saved baseline fields are refreshed.
+   - [Central state operations](../public/js/state-management.md) update ordering, summaries and acknowledged baseline together. Normal and unload saves both reject obsolete draft identities, while newer editor edits stay dirty.
 
 7. Conflict handling is explicit.
    - A `409 conflict` response opens a conflict dialog.
@@ -78,7 +78,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 
 9. Deletion removes the current note.
    - Delete actions are confirmed before sending the delete request.
-   - The local note list is updated after successful deletion.
+   - Existing saves, metadata writes and unload creates finish before DELETE. An uncertain create is removed by its stable draft ID. Successful removal records a session tombstone and removes both summary entries. A delayed response cannot clear a different active note or resurrect the deleted note.
    - Selection moves to another available note when possible.
 
 ## Edge Cases/Failure Modes
