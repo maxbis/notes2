@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>PDF export checks</title>
+<pre id="results"></pre>
+<script src="../public/vendor/highlight.min.js"></script>
+<script type="module">
+import { buildPrintableDocument } from '../public/js/pdf-export.js';
+
+const results = document.querySelector('#results');
+function check(condition, message) {
+    results.textContent += (condition ? 'PASS ' : 'FAIL ') + message + '\n';
+    if (!condition) throw new Error(message);
+}
+
+const frame = document.createElement('iframe');
+frame.width = 800;
+frame.height = 500;
+const loaded = new Promise(resolve => frame.onload = resolve);
+const code = 'const a = 1;\n\nconsole.log(a);';
+frame.srcdoc = buildPrintableDocument('A & B', '<h2>Section</h2><p>Text</p>' +
+    '<pre><code class="language-js">' + code + '</code></pre>');
+document.body.append(frame);
+await loaded;
+const doc = frame.contentDocument;
+const style = selector => frame.contentWindow.getComputedStyle(doc.querySelector(selector));
+check(doc.querySelector('.print-title').textContent === 'A & B', 'Title preserved');
+check(style('h2').fontStyle === 'normal' && style('h2').color === 'rgb(21, 56, 88)', 'View heading styles loaded');
+check(style('p').lineHeight === '26.4px', 'View body spacing loaded');
+check(doc.querySelector('pre').textContent === code, 'Code and blank lines preserved');
+check(doc.querySelectorAll('.code-number').length === 3 && doc.querySelector('.hljs-keyword'), 'Numbering and highlighting');
+check(!doc.querySelector('.code-copy'), 'No interactive copy control');
+</script>

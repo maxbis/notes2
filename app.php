@@ -61,25 +61,25 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
             </div>
             <div class="header-actions">
                 <div class="header-utility-actions">
-                    <button class="btn-secondary wp-button wp-button--secondary header-icon-button global-search-trigger" id="globalSearchBtn" type="button" title="Search all notes" aria-label="Search all notes" aria-haspopup="dialog">
+                    <button class="wp-button wp-button--quiet header-icon-button global-search-trigger" id="globalSearchBtn" type="button" title="Search all notes" aria-label="Search all notes" aria-haspopup="dialog">
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <circle cx="10.5" cy="10.5" r="6.5"></circle>
                             <path d="m15.5 15.5 5 5"></path>
                         </svg>
                     </button>
-                    <button class="btn-secondary wp-button wp-button--secondary header-icon-button" id="openLastModifiedBtn" type="button" title="Open most recently modified note" aria-label="Open most recently modified note">
+                    <button class="wp-button wp-button--quiet header-icon-button" id="openLastModifiedBtn" type="button" title="Open most recently modified note" aria-label="Open most recently modified note">
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <circle cx="12" cy="12" r="8.5"></circle>
                             <path d="M12 7.5V12l3.2 2"></path>
                         </svg>
                     </button>
-                    <button class="btn-secondary wp-button wp-button--secondary header-icon-button reload-page-btn" id="reloadPageBtn" type="button" title="Reload page" aria-label="Reload page">
+                    <button class="wp-button wp-button--quiet header-icon-button reload-page-btn" id="reloadPageBtn" type="button" title="Reload page" aria-label="Reload page">
                         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <path d="M19.5 8.5V4.5l-2 2A8 8 0 1 0 20 12"></path>
                             <path d="M19.5 4.5h-4"></path>
                         </svg>
                     </button>
-                    <button class="btn-secondary wp-button wp-button--secondary" id="importMarkdownBtn" type="button" title="Import a Markdown file" aria-label="Import a Markdown file">Import MD</button>
+                    <button class="wp-button wp-button--quiet" id="importMarkdownBtn" type="button" title="Import a Markdown file" aria-label="Import a Markdown file">Import MD</button>
                 </div>
                 <button class="btn-primary wp-button wp-button--primary" id="newNoteBtn" type="button" title="Create a new note" aria-label="Create a new note">+ New</button>
                 <input type="file" id="importMarkdownInput" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>

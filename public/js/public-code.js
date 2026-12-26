@@ -1,4 +1,4 @@
-export function renderNoteCode(container) {
+export function renderNoteCode(container, { copyButton = true } = {}) {
     function numberLines(pre, code, count) {
         pre.classList.add('numbered-code');
         pre.style.setProperty('--line-digits', String(count).length);
@@ -76,6 +76,6 @@ export function renderNoteCode(container) {
         // A final newline terminates the last line, not an extra numbered row.
         const count = text.replace(/\n$/, '').split('\n').length;
         if (count >= 3) numberLines(pre, code, count);
-        addCopyButton(pre, text);
+        if (copyButton) addCopyButton(pre, text);
     });
 }
