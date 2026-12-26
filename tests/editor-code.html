@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Editor code regression checks</title>
+<link rel="stylesheet" href="../public/warm-paper/tokens.css">
+<link rel="stylesheet" href="../public/warm-paper/base.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<button id="htmlModeBtn">HTML</button>
+<div id="noteContent" class="editor-content" contenteditable="true"></div>
+<textarea id="noteContentHtml" hidden></textarea>
+<div class="public-view"><div class="public-note"><div class="editor-content">
+    <pre style="width: 20ch"></pre>
+    <pre style="width: 20ch"><code class="hljs"><span class="hljs-string"></span></code></pre>
+</div></div></div>
+<pre id="results"></pre>
+<script type="module">
+import { formatHtmlForDisplay, formatHtmlModeTextarea, setHtmlMode } from '../public/js/editor.js';
+
+const editor = document.querySelector('#noteContent');
+const source = document.querySelector('#noteContentHtml');
+const results = document.querySelector('#results');
+function check(condition, message) {
+    results.textContent += (condition ? 'PASS ' : 'FAIL ') + message + '\n';
+    if (!condition) throw new Error(message);
+}
+
+editor.innerHTML = '<div><pre><code class="language-js">  &lt;div&gt; &amp;lt;\n\t<span>test</span>  \n</code></pre></div>'
+    + '<pre>\n\n  indented\n</pre><pre><code class="hljs">example</code></pre>'
+    + '<p>Inline <code>&lt;b&gt;  &amp; <strong>text</strong></code></p>';
+const blocks = () => Array.from(editor.querySelectorAll('pre, p code'), el => el.outerHTML).join('');
+const original = blocks();
+function checkStyles() {
+    for (const code of editor.querySelectorAll('pre code')) {
+        const style = getComputedStyle(code);
+        check(style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderWidth === '0px'
+            && style.margin === '0px' && style.padding === '0px'
+            && style.fontSize === getComputedStyle(code.parentElement).fontSize, 'Single code block style');
+    }
+    check(getComputedStyle(editor.querySelector('p code')).paddingLeft === '4px', 'Inline code retains padding');
+}
+checkStyles();
+setHtmlMode(true);
+const displayed = source.value;
+check(formatHtmlForDisplay(displayed) === displayed, 'Repeated formatting is stable');
+source.value = '';
+source.value = displayed;
+formatHtmlModeTextarea();
+setHtmlMode(false);
+check(blocks() === original, 'HTML round trip preserves tags, escaped text and whitespace');
+checkStyles();
+for (const pre of document.querySelectorAll('.public-view pre')) {
+    const block = pre.querySelector('code') || pre;
+    (block.querySelector('span') || block).textContent = 'long line '.repeat(8) + 'x'.repeat(80);
+    check(getComputedStyle(block).whiteSpace === 'pre-wrap' && block.scrollWidth <= block.clientWidth
+        && block.clientHeight > 2 * parseFloat(getComputedStyle(block).lineHeight),
+        'Public ' + block.tagName + ' wraps long lines and unbroken text');
+}
+results.textContent += 'DONE';
+</script>

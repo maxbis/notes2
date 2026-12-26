@@ -1,3 +1,4 @@
+import { visibleNoteContent } from './search-highlights.js';
 import state from './state.js';
 import { readDraft } from './draft.js';
 import { getNoteSharingStatus, SHARING_STATUS } from './sharing-state.js';
@@ -30,7 +31,7 @@ function parseHtmlMetrics(html) {
     const doc = parser.parseFromString(html || '', 'text/html');
     const text = doc.body?.textContent || '';
     const headings = Array.from(doc.body?.querySelectorAll('h1, h2, h3') || []).map((heading, index) => ({
-        level: heading.tagName.toUpperCase(),
+        level: Number(heading.tagName.slice(1)),
         text: (heading.textContent || '').replace(/\s+/g, ' ').trim() || `Section ${index + 1}`,
         index
     }));
@@ -55,41 +56,22 @@ function formatDateTime(value) {
     });
 }
 
-function renderTags(tags) {
-    const tagsEl = document.getElementById('noteInspectorTags');
-    if (!tagsEl) return;
-
-    if (!tags.length) {
-        tagsEl.innerHTML = '<span class="inspector-chip empty">No tags yet</span>';
-        return;
-    }
-
-    tagsEl.innerHTML = tags
-        .map((tag) => `<span class="inspector-chip">${escapeHtml(tag)}</span>`)
-        .join('');
-}
-
 function renderOutline(headings) {
     const outlineEl = document.getElementById('noteInspectorOutline');
     if (!outlineEl) return;
 
-    if (!headings.length) {
-        outlineEl.innerHTML = '<div class="inspector-outline-empty">No headings in this note yet.</div>';
-        return;
-    }
-
+    // Indent relative to the shallowest heading, even when a note starts at H3.
+    const baseLevel = headings.reduce((min, heading) => Math.min(min, heading.level), 3);
     outlineEl.innerHTML = headings
         .map(({ index, level, text }) => `
-            <button type="button" class="inspector-outline-item" data-heading-index="${index}">
-                <span class="inspector-outline-level">${level}</span>
-                <span class="inspector-outline-text">${escapeHtml(text)}</span>
-            </button>
+            <button type="button" class="inspector-outline-item" data-heading-index="${index}"
+                    title="${escapeHtml(text)}" style="--outline-depth: ${level - baseLevel}">${escapeHtml(text)}</button>
         `)
         .join('');
 
     outlineEl.querySelectorAll('.inspector-outline-item').forEach((button) => {
         button.addEventListener('click', () => {
-            const headings = document.getElementById('noteContent')?.querySelectorAll('h1, h2, h3');
+            const headings = visibleNoteContent()?.querySelectorAll('h1, h2, h3');
             const target = headings?.[Number(button.dataset.headingIndex)];
             if (!(target instanceof HTMLElement)) return;
             target.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -117,10 +99,8 @@ function renderSharingStatus() {
         if (!button) return;
         button.classList.toggle('sharing-published', isPublished);
         button.classList.toggle('sharing-default-published', isDefaultPublished);
-        button.setAttribute('aria-label', `${sharingStatus.label} — manage public access`);
+        button.setAttribute('aria-label', id === 'shareLinkBtnInspector' ? 'Sharing' : `${sharingStatus.label} — manage public access`);
         button.setAttribute('title', `${sharingStatus.label} — manage public access`);
-        const label = button.querySelector('.inspector-action-label');
-        if (label) label.textContent = sharingStatus.label;
     });
 }
 
@@ -137,6 +117,7 @@ export function renderSaveStatus() {
     const stateEl = document.getElementById('inspectorNoteState');
     if (stateEl) {
         stateEl.textContent = statusText;
+        stateEl.classList.toggle('saved', hasNote && !state.hasUnsavedChanges && !state.isIndicatorSaveInProgress);
         stateEl.classList.toggle('unsaved', state.hasUnsavedChanges && !state.isIndicatorSaveInProgress);
         stateEl.classList.toggle('saving', state.isIndicatorSaveInProgress);
     }
@@ -187,7 +168,7 @@ export function renderInspector(snapshot) {
     const isPinned = Number(state.currentNote?.is_pinned) === 1;
     setText('inspectorWordCount', String(metrics.wordCount));
     setText('inspectorReadingTime', `${metrics.readingMinutes} min`);
-    setText('inspectorCharCount', String(metrics.charCount));
+    setText('inspectorCharCount', metrics.charCount.toLocaleString());
     setText('inspectorHeadingCount', String(metrics.headings.length));
     setText('inspectorCreatedAt', formatDateTime(createdAt));
     setText('inspectorUpdatedAt', formatDateTime(updatedAt));
@@ -198,6 +179,5 @@ export function renderInspector(snapshot) {
     const pinBadge = document.getElementById('inspectorPinBadge');
     if (pinBadge) pinBadge.hidden = !isPinned;
 
-    renderTags(draft.tags);
     renderOutline(metrics.headings);
 }

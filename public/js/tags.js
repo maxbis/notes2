@@ -212,7 +212,7 @@ export function renderSidebarTagFilters() {
         ? `<button type="button" class="tag-filter-clear" id="clearTagFiltersBtn">Clear</button>`
         : '';
     const moreButton = hiddenCount > 0
-        ? `<button type="button" class="tag-filter-more" id="toggleTagFiltersBtn">${state.showAllSidebarTags ? 'Show less' : `Show ${hiddenCount} more`}</button>`
+        ? `<button type="button" class="tag-filter-more" id="toggleTagFiltersBtn" aria-expanded="${state.showAllSidebarTags}">${state.showAllSidebarTags ? 'Show less' : `+${hiddenCount} more`}</button>`
         : '';
 
     container.innerHTML = `

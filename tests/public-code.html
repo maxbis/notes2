@@ -1,0 +1,58 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Public code regression checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<style>
+body.wp-theme { display: block; overflow: auto; }
+.public-note { width: 540px; max-width: 100%; }
+pre code.hljs { overflow-x: auto; }
+</style>
+<body class="wp-theme public-view">
+<div class="public-note"><div class="editor-content">
+<pre>short</pre>
+<pre>one
+two
+</pre>
+<pre><code class="hljs"><span class="hljs-comment">/* This long line wraps around to the next line and must still only have one number.
+  second line */</span>
+const message = "&lt;hello&gt;";</code></pre>
+<pre>first<br><br>  third
+	fourth
+</pre>
+</div></div>
+<pre id="results"></pre>
+<script>
+const blocks = [...document.querySelectorAll('.editor-content pre')];
+const original = blocks.map(pre => pre.innerHTML.replaceAll('<br>', '\n')).map(html => {
+    const div = document.createElement('div');
+    div.innerHTML = html;
+    return div.textContent;
+});
+let copied;
+Object.defineProperty(navigator, 'clipboard', {value: {writeText(text) { copied = text; }}});
+</script>
+<script type="module">
+import { renderNoteCode } from '../public/js/public-code.js';
+renderNoteCode(document.querySelector('.editor-content'));
+const results = document.querySelector('#results');
+function check(condition, message) {
+    results.textContent += (condition ? 'PASS ' : 'FAIL ') + message + '\n';
+    if (!condition) throw new Error(message);
+}
+for (const [i, pre] of blocks.entries()) {
+    const numbers = [...pre.querySelectorAll('.code-number')];
+    check(numbers.length === [0,0,3,4][i] && numbers.every((n,j) => +n.dataset.line === j+1),
+        'Block ' + i + ' numbering');
+    const button = pre.querySelector('button');
+    button.click();
+    await Promise.resolve();
+    check(copied === original[i] && pre.textContent === original[i] && button.title === 'Copied',
+        'Block ' + i + ' copies original text only');
+}
+const [first, second] = blocks[2].querySelectorAll('.code-number');
+const height = parseFloat(getComputedStyle(blocks[2]).lineHeight);
+check(second.offsetTop - first.offsetTop >= 2 * height - 1, 'Wrapped line gets one number');
+const blank = blocks[3].querySelectorAll('.code-number');
+check(Math.abs(blank[2].offsetTop - blank[0].offsetTop - 2 * height) < 1, 'Blank line alignment');
+</script>

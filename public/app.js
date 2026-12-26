@@ -1,4 +1,5 @@
 // Main application entry point
+import { initViewMode } from './js/view-mode.js';
 import state from './js/state.js';
 import { isMobileLayout, getPublicLink, getEditorLink, hasMeaningfulNoteContent } from './js/utils.js';
 import { setHtmlMode, getEditorHtml, formatHtmlModeTextarea } from './js/editor.js';
@@ -498,7 +499,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     setupEventListeners();
     setupMarkdownImport();
     // Ensure we start in WYSIWYG mode (HTML textarea hidden)
-    setHtmlMode(false);
+    setHtmlMode(false, { focus: !isMobileLayout() });
+    initViewMode();
     // Initialize unsaved indicator state
     updateUnsavedIndicator();
     renderInspector();

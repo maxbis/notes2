@@ -36,6 +36,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
     <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
     <link rel="stylesheet" href="warm-paper/warm-paper.css?v=<?php echo rawurlencode($warmPaperVersion); ?>">
     <link rel="stylesheet" href="style.css?v=<?php echo rawurlencode($styleVersion); ?>">
+    <link rel="stylesheet" href="vendor/github.min.css">
 </head>
 <body class="wp-theme">
     <div class="container wp-app">
@@ -113,12 +114,16 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
         <div class="main-content">
             <aside class="sidebar" id="notesSidebar">
                 <div class="search-box wp-search">
-                    <input class="wp-input" type="text" id="searchInput" placeholder="Search notes..." aria-label="Search notes">
+                    <svg class="wp-search__icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <circle cx="10.5" cy="10.5" r="7"></circle>
+                        <path d="m16 16 5 5"></path>
+                    </svg>
+                    <input class="wp-input" type="text" id="searchInput" placeholder="Search notes…" aria-label="Search notes">
                     <button type="button" id="clearSearchBtn" class="search-clear-btn wp-icon-button" aria-label="Clear search" title="Clear search" hidden>&times;</button>
                 </div>
                 <div class="tag-filters" id="tagFilters" hidden></div>
                 <div class="list-view-tabs" role="tablist" aria-label="List view">
-                    <button type="button" class="list-view-tab wp-button wp-button--quiet" role="tab" data-view="all" aria-selected="false">ALL</button>
+                    <button type="button" class="list-view-tab wp-button wp-button--quiet" role="tab" data-view="all" aria-selected="false">All notes</button>
                     <button type="button" class="list-view-tab wp-button wp-button--quiet active" role="tab" data-view="groups" aria-selected="true">Groups</button>
                 </div>
                 <div class="notes-list" id="notesList">
@@ -136,6 +141,18 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                     <div class="editor-title-shell">
                         <span id="unsavedIndicator" class="unsaved-indicator" title="Unsaved changes"></span>
                         <input type="text" id="noteTitle" placeholder="Untitled note" aria-label="Note title">
+                        <div class="note-mode desktop-only" role="group" aria-label="Note mode">
+                            <button type="button" id="noteEditBtn" aria-pressed="true" aria-keyshortcuts="Meta+Shift+P Control+Shift+P" title="Edit (Cmd/Ctrl+Shift+P)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15z"/></svg>Edit
+                            </button>
+                            <button type="button" id="noteViewBtn" aria-pressed="false" aria-keyshortcuts="Meta+Shift+P Control+Shift+P" title="View (Cmd/Ctrl+Shift+P)">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>View
+                            </button>
+                        </div>
+                        <button type="button" class="mobile-note-mode mobile-only" id="mobileNoteModeBtn" aria-label="Done editing" title="Done editing">
+                            <svg class="mode-pencil" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15z"/></svg>
+                            <svg class="mode-check" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L20 5"/></svg>
+                        </button>
                     </div>
                     <div class="tag-editor" id="tagEditor">
                         <div class="tag-editor-input">
@@ -298,6 +315,9 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                     <div class="editor-main">
                         <div class="editor-content" id="noteContent" contenteditable="true" placeholder="Start writing your note..."></div>
                         <textarea class="editor-content-html" id="noteContentHtml" hidden spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" placeholder="Edit raw HTML..."></textarea>
+                        <div class="public-view preview-shell">
+                            <div class="editor-content" id="notePreview" role="region" aria-label="Note preview" tabindex="0" hidden></div>
+                        </div>
                         <div class="editor-footer">
                             <span id="noteMeta"></span>
                             <span id="lastSaved" class="last-saved"></span>
@@ -328,36 +348,31 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                             <p>Select a note to see stats, structure, tags, and quick actions here.</p>
                         </div>
                         <div class="inspector-content" id="noteInspectorContent" hidden>
-                            <section class="inspector-section">
-                                <div class="inspector-section-heading">Status</div>
-                                <div class="inspector-status-card">
-                                    <div class="inspector-status-top">
-                                        <span class="inspector-note-state" id="inspectorNoteState">Saved</span>
-                                        <span class="inspector-share-badge" id="inspectorShareBadge">Private</span>
-                                        <span class="inspector-pin-badge" id="inspectorPinBadge" hidden>Pinned</span>
-                                    </div>
-                                </div>
-                            </section>
+                            <div class="inspector-status" role="status">
+                                <span class="inspector-note-state" id="inspectorNoteState">Saved</span>
+                                <span class="inspector-share-badge" id="inspectorShareBadge">Private</span>
+                                <span class="inspector-pin-badge" id="inspectorPinBadge" hidden>Pinned</span>
+                            </div>
 
-                            <section class="inspector-section">
-                                <div class="inspector-section-heading">Tags</div>
+                            <section class="inspector-section inspector-tags">
+                                <h3 class="inspector-section-heading">Tags</h3>
                                 <div class="tag-editor tag-editor-inspector" id="tagEditorInspector">
                                     <div class="tag-chips tag-chips-inspector" id="tagChipsInspector"></div>
                                     <div class="tag-input-shell">
-                                        <input type="text" id="tagInputInspector" class="tag-input" placeholder="Add tag...">
+                                        <input type="text" id="tagInputInspector" aria-label="Add tag" class="tag-input" placeholder="Add tag...">
                                     </div>
                                 </div>
                             </section>
 
                             <section class="inspector-section">
-                                <div class="inspector-section-heading">Outline</div>
+                                <h3 class="inspector-section-heading">Outline</h3>
                                 <div class="inspector-outline" id="noteInspectorOutline"></div>
                             </section>
 
                             <section class="inspector-section">
-                                <div class="inspector-section-heading">Actions</div>
+                                <h3 class="inspector-section-heading">Actions</h3>
                                 <div class="inspector-actions">
-                                    <button class="btn-secondary wp-button wp-button--secondary inspector-action-btn" id="pinNoteBtnInspector" type="button" aria-pressed="false">
+                                    <button class="inspector-action-btn" id="pinNoteBtnInspector" type="button" aria-pressed="false">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                             <path d="M12 17v5"></path>
                                             <path d="M5 3h14"></path>
@@ -365,7 +380,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                         </svg>
                                         <span class="inspector-action-label">Pin</span>
                                     </button>
-                                    <button class="btn-secondary wp-button wp-button--secondary inspector-action-btn" id="shareLinkBtnInspector" type="button">
+                                    <button class="inspector-action-btn" id="shareLinkBtnInspector" type="button">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                             <circle cx="18" cy="5" r="3"></circle>
                                             <circle cx="6" cy="12" r="3"></circle>
@@ -375,23 +390,23 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                         </svg>
                                         <span class="inspector-action-label">Sharing</span>
                                     </button>
-                                    <button class="btn-secondary wp-button wp-button--secondary inspector-action-btn" id="editLinkBtnInspector" type="button">
+                                    <button class="inspector-action-btn" id="editLinkBtnInspector" type="button">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                             <path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"></path>
                                             <path d="M14 11a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"></path>
                                         </svg>
                                         <span class="inspector-action-label">Edit link</span>
                                     </button>
-                                    <button class="btn-secondary wp-button wp-button--secondary inspector-action-btn" id="exportPdfBtnInspector" type="button">
+                                    <button class="inspector-action-btn" id="exportPdfBtnInspector" type="button">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"></path>
                                             <path d="M14 2v6h6"></path>
                                             <path d="M8 15h8"></path>
                                             <path d="M8 18h5"></path>
                                         </svg>
-                                        <span class="inspector-action-label">PDF</span>
+                                        <span class="inspector-action-label">Export PDF</span>
                                     </button>
-                                    <button class="btn-danger wp-button wp-button--danger-subtle inspector-action-btn inspector-action-danger deleteBtn" type="button">
+                                    <button class="inspector-action-btn inspector-action-danger deleteBtn" type="button">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                             <path d="M3 6h18"></path>
                                             <path d="M8 6V4h8v2"></path>
@@ -404,41 +419,19 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                 </div>
                             </section>
 
-                            <section class="inspector-section inspector-section-secondary">
-                                <div class="inspector-section-heading">Timeline</div>
-                                <dl class="inspector-meta-list">
-                                    <div class="inspector-meta-row">
-                                        <dt>Created</dt>
-                                        <dd id="inspectorCreatedAt">-</dd>
-                                    </div>
-                                    <div class="inspector-meta-row">
-                                        <dt>Updated</dt>
-                                        <dd id="inspectorUpdatedAt">-</dd>
-                                    </div>
-                                </dl>
-                                <div class="inspector-meta-inline">Version <span id="inspectorVersion">-</span></div>
-                            </section>
-
                             <section class="inspector-section">
-                                <div class="inspector-section-heading">Note info</div>
-                                <div class="inspector-stats-grid">
-                                    <div class="inspector-stat-card">
-                                        <span class="inspector-stat-label">Words</span>
-                                        <strong id="inspectorWordCount">0</strong>
-                                    </div>
-                                    <div class="inspector-stat-card">
-                                        <span class="inspector-stat-label">Reading</span>
-                                        <strong id="inspectorReadingTime">0 min</strong>
-                                    </div>
-                                    <div class="inspector-stat-card inspector-stat-card-muted">
-                                        <span class="inspector-stat-label">Chars</span>
-                                        <strong id="inspectorCharCount">0</strong>
-                                    </div>
-                                    <div class="inspector-stat-card">
-                                        <span class="inspector-stat-label">Sections</span>
-                                        <strong id="inspectorHeadingCount">0</strong>
-                                    </div>
-                                </div>
+                                <h3 class="inspector-section-heading">Information</h3>
+                                <dl class="inspector-meta-list">
+                                    <div><dt>Created</dt><dd id="inspectorCreatedAt">-</dd></div>
+                                    <div><dt>Updated</dt><dd id="inspectorUpdatedAt">-</dd></div>
+                                    <div><dt>Version</dt><dd id="inspectorVersion">-</dd></div>
+                                </dl>
+                                <dl class="inspector-meta-list">
+                                    <div><dt>Words</dt><dd id="inspectorWordCount">0</dd></div>
+                                    <div><dt>Characters</dt><dd id="inspectorCharCount">0</dd></div>
+                                    <div><dt>Reading time</dt><dd id="inspectorReadingTime">0 min</dd></div>
+                                    <div><dt>Sections</dt><dd id="inspectorHeadingCount">0</dd></div>
+                                </dl>
                             </section>
                         </div>
                     </aside>
@@ -490,6 +483,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
 
     <script src="vendor/beautify-html.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script defer src="vendor/highlight.min.js"></script>
     <script type="module" src="app.js?v=<?php echo rawurlencode($appVersion); ?>"></script>
 
 </body>

@@ -2,7 +2,8 @@
 import state, { API_ENDPOINT, AUTO_SAVE_DELAY_MS } from './state.js';
 import { readJsonResponse } from './api.js';
 import { setPinned } from './pin-api.js';
-import { setEditorHtml } from './editor.js';
+import { setViewMode } from './view-mode.js';
+import { setEditorHtml, setHtmlMode } from './editor.js';
 import { escapeHtml, formatDate, isMobileLayout } from './utils.js';
 import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
 import { showDeleteConfirmDialog } from './modals.js';
@@ -759,6 +760,8 @@ export async function createNewNote() {
     state.selectedNoteHashId = null;
     state.newNoteHashId = null;
     document.getElementById('noteTitle').value = '';
+    setViewMode(false, { remember: false, focus: false });
+    if (state.isHtmlMode) setHtmlMode(false);
     setEditorHtml(DEFAULT_NEW_NOTE_CONTENT);
     setCurrentTags([]);
     document.getElementById('noteMeta').textContent = '';

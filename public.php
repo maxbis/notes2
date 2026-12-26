@@ -134,7 +134,7 @@ $safeTitle = htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     <meta name="theme-color" content="#315f8d">
     <link rel="stylesheet" href="<?php echo public_asset_url('warm-paper/warm-paper.css'); ?>" />
     <link rel="stylesheet" href="<?php echo public_asset_url('style.css'); ?>" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css" />
+    <link rel="stylesheet" href="vendor/github.min.css" />
 </head>
 <body class="wp-theme public-view">
     <div class="container wp-app public-container">
@@ -170,22 +170,10 @@ $safeTitle = htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             </main>
         </div>
     </div>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
-    <script>
-        (function () {
-            if (typeof hljs === 'undefined') return;
-            var container = document.querySelector('.editor-content');
-            if (!container) return;
-            container.querySelectorAll('pre').forEach(function (pre) {
-                var first = pre.firstElementChild;
-                if (!first || first.tagName !== 'CODE') {
-                    var code = document.createElement('code');
-                    while (pre.firstChild) code.appendChild(pre.firstChild);
-                    pre.appendChild(code);
-                }
-            });
-            container.querySelectorAll('pre code').forEach(function (el) { hljs.highlightElement(el); });
-        })();
+    <script src="vendor/highlight.min.js"></script>
+    <script type="module">
+        import { renderNoteCode } from "<?php echo public_asset_url('./js/public-code.js'); ?>";
+        renderNoteCode(document.querySelector('.editor-content'));
     </script>
 </body>
 </html>

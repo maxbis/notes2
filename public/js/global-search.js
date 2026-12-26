@@ -1,6 +1,6 @@
 import { API_ENDPOINT } from './state.js';
 import { readJsonResponse } from './api.js';
-import { applySearchHighlights } from './search-highlights.js';
+import { applySearchHighlights, visibleNoteContent } from './search-highlights.js';
 
 const SEARCH_DELAY_MS = 250;
 const MIN_QUERY_LENGTH = 2;
@@ -89,7 +89,7 @@ export function initGlobalSearch({ onSelect }) {
         applySearchHighlights(intent.term, { scrollToFirst: true });
 
         if (note.is_todo) {
-            const todoItems = [...document.querySelectorAll('#noteContent li.todo-item')];
+            const todoItems = [...visibleNoteContent().querySelectorAll('li.todo-item')];
             const target = todoItems.find(item => note.todo_id && item.dataset.todoId === note.todo_id)
                 || todoItems[note.todo_index];
             if (target) {

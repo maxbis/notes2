@@ -56,18 +56,24 @@ export function hasMeaningfulNoteContent(title, content, tags = []) {
     return textFromContent !== 'empty note';
 }
 
-export function formatDate(dateString) {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diff = now - date;
-    const minutes = Math.floor(diff / 60000);
-    const hours = Math.floor(diff / 3600000);
-    const days = Math.floor(diff / 86400000);
+const sidebarMonth = new Intl.DateTimeFormat('en-US', { month: 'short' });
 
-    if (minutes < 1) return 'Just now';
-    if (minutes < 60) return `${minutes}m ago`;
-    if (hours < 24) return `${hours}h ago`;
-    if (days < 7) return `${days}d ago`;
-    
-    return date.toLocaleDateString();
+export function formatDate(dateString, now = new Date()) {
+    if (!dateString) return '';
+    const date = new Date(dateString);
+    if (Number.isNaN(date.getTime())) return '';
+
+    // Compare local calendar days so midnight and daylight saving changes work.
+    if (date.toDateString() === now.toDateString()) {
+        const minutes = Math.floor((now - date) / 60000);
+        if (minutes < 1) return 'Just now';
+        if (minutes < 60) return `${minutes}m ago`;
+        return `${Math.floor(minutes / 60)}h ago`;
+    }
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+
+    const year = date.getFullYear() === now.getFullYear() ? '' : ` ${date.getFullYear()}`;
+    return `${date.getDate()} ${sidebarMonth.format(date)}${year}`;
 }

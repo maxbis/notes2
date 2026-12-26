@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Note view mode checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<link rel="stylesheet" href="../public/vendor/github.min.css">
+<style>
+body.wp-theme { display: block; overflow: auto; }
+main.editor { height: 360px; max-width: 640px; }
+</style>
+<body class="wp-theme">
+<main class="editor">
+    <div class="editor-title-shell">
+        <input id="noteTitle" value="Example">
+        <div class="note-mode desktop-only"><button id="noteEditBtn">Edit</button><button id="noteViewBtn">View</button></div>
+        <button id="mobileNoteModeBtn" class="mobile-only">Mobile mode</button>
+    </div>
+    <div class="toolbar"><button id="htmlModeBtn">HTML</button></div>
+    <div class="editor-content" id="noteContent" contenteditable="true"></div>
+    <textarea id="noteContentHtml" hidden></textarea>
+    <div class="public-view preview-shell">
+        <div class="editor-content" id="notePreview" tabindex="0" hidden></div>
+    </div>
+</main>
+<pre id="results"></pre>
+<script src="../public/vendor/highlight.min.js"></script>
+<script type="module">
+import { initViewMode, setViewMode } from '../public/js/view-mode.js';
+import { getEditorHtml, setEditorHtml, setHtmlMode } from '../public/js/editor.js';
+import state from '../public/js/state.js';
+
+const results = document.querySelector('#results');
+function check(condition, message) {
+    results.textContent += (condition ? 'PASS ' : 'FAIL ') + message + '\n';
+    if (!condition) throw new Error(message);
+}
+const key = 'notes2.noteMode';
+const old = localStorage.getItem(key);
+try {
+    let mobile = false;
+    window.matchMedia = () => ({ matches: mobile });
+    localStorage.setItem(key, 'view');
+    initViewMode();
+    const editor = document.querySelector('#noteContent');
+    const preview = document.querySelector('#notePreview');
+    const source = document.querySelector('#noteContentHtml');
+    setEditorHtml('<h2>First</h2>');
+    check(!preview.hidden && preview.textContent === 'First', 'Restores mode and renders loaded note');
+    setEditorHtml('<p>Second</p>');
+    check(preview.textContent === 'Second', 'Switching notes updates preview');
+    document.querySelector('#noteEditBtn').click();
+    editor.innerHTML = '<pre><code class="language-js">const a = 1;\n\nlet b = a;</code></pre>' + '<p>Draft</p>'.repeat(40);
+    const draft = getEditorHtml();
+    editor.scrollTop = 320;
+    const position = editor.scrollTop;
+    document.querySelector('#noteViewBtn').click();
+    check(preview.querySelectorAll('.code-number').length === 3 && preview.querySelector('.hljs-keyword')
+        && preview.querySelector('.code-copy'), 'Highlighted draft with numbered lines and copy button');
+    check(document.querySelector('#noteTitle').readOnly && document.querySelector('.toolbar').hidden
+        && !preview.isContentEditable && editor.hidden, 'Read-only content and title');
+    check(position > 0 && Math.abs(preview.scrollTop - position) < 2, 'Scroll preserved');
+    preview.querySelector('button').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    check(!preview.hidden, 'Copy button does not enter Edit');
+    preview.querySelector('p').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    check(preview.hidden && !editor.hidden && document.activeElement === editor
+        && getEditorHtml() === draft, 'Double-click returns to untouched editor');
+    setHtmlMode(true);
+    source.value = state.htmlModeRawHtml = '<p onclick="bad()">Latest</p><input><script>bad()<\/script>';
+    const shortcut = () => document.dispatchEvent(new KeyboardEvent('keydown', { metaKey: true, shiftKey: true, key: 'P' }));
+    shortcut();
+    check(preview.textContent === 'Latest' && !preview.querySelector('[onclick], input, script'), 'Safe preview of unsaved HTML');
+    shortcut();
+    check(!source.hidden && source.value === getEditorHtml() && preview.hidden, 'Shortcut restores source mode');
+    setViewMode(true, { remember: false });
+    check(localStorage.getItem(key) === 'edit', 'Temporary mode changes keep preference');
+    setViewMode(false, { remember: false });
+    setHtmlMode(false);
+    mobile = true;
+    const toggle = document.querySelector('#mobileNoteModeBtn');
+    state.currentNote = { hash_id: 'one' };
+    setEditorHtml('<p>Existing note</p>');
+    check(!preview.hidden && toggle.title === 'Edit note', 'Mobile existing notes open in View');
+    preview.querySelector('p').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    check(!preview.hidden, 'Mobile double-tap stays in View');
+    toggle.click();
+    check(preview.hidden && document.activeElement === editor && toggle.title === 'Done editing', 'Pencil starts editing');
+    editor.textContent = 'Unsaved mobile draft';
+    toggle.click();
+    check(preview.textContent === editor.textContent && document.activeElement === preview, 'Done shows draft and moves focus off editor');
+    check(localStorage.getItem(key) === 'edit', 'Mobile preserves desktop mode preference');
+    toggle.click();
+    state.currentNote = { hash_id: 'two' };
+    setEditorHtml('<p>Next note</p>');
+    check(!preview.hidden && preview.textContent === 'Next note', 'Mobile navigation resets to View');
+    state.currentNote = null;
+    setViewMode(false, { remember: false });
+    setEditorHtml('<p><br></p>');
+    check(preview.hidden && !editor.hidden, 'New mobile notes stay editable');
+} finally {
+    if (old === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, old);
+}
+</script>

@@ -1,3 +1,7 @@
+export function visibleNoteContent() {
+    return document.querySelector('#notePreview:not([hidden])') || document.getElementById('noteContent');
+}
+
 const SEARCH_HIGHLIGHT_NAME = 'notes-search-match';
 const SEARCH_HIGHLIGHT_ATTRIBUTE = 'data-notes-search-highlight';
 
@@ -8,7 +12,7 @@ function getHighlightRegistry() {
 export function clearSearchHighlights() {
     getHighlightRegistry()?.delete(SEARCH_HIGHLIGHT_NAME);
 
-    const editor = document.getElementById('noteContent');
+    const editor = visibleNoteContent();
     if (!editor) return;
 
     const affectedParents = new Set();
@@ -61,7 +65,7 @@ export function applySearchHighlights(searchTerm, { scrollToFirst = false } = {}
     const registry = getHighlightRegistry();
     clearSearchHighlights();
 
-    const editor = document.getElementById('noteContent');
+    const editor = visibleNoteContent();
     const ranges = findTextMatches(editor, searchTerm);
     if (!ranges.length) return 0;
 

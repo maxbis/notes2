@@ -21,6 +21,10 @@ if ($testBaseUrl === '' || $token === '') {
 }
 
 require_once dirname(__DIR__) . '/config.php';
+// Mirror the HTTPS request seen by the API, including the test router's simulated TLS.
+$_SERVER['SERVER_NAME'] = parse_url($testBaseUrl, PHP_URL_HOST);
+$_SERVER['SERVER_PORT'] = (string) (parse_url($testBaseUrl, PHP_URL_PORT) ?? 443);
+$_SERVER['HTTPS'] = 'on';
 require dirname(__DIR__) . '/app_config.php';
 require_once dirname(__DIR__) . '/api/database.php';
 

@@ -13,7 +13,7 @@ const INLINE_TAGS = new Set([
     'sup', 'time', 'u', 'var', 'wbr'
 ]);
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
-const RAW_TEXT_TAGS = new Set(['pre', 'code']);
+const PRESERVE_HTML_TAGS = new Set(['pre', 'code']);
 
 export function getEditorHtml() {
     if (state.isHtmlMode) {
@@ -34,6 +34,21 @@ export function getEditorHtml() {
         : getEditorHtmlWithoutSearchHighlights(editor);
 }
 
+// The HTML parser strips the first newline after <pre>. Restore it in
+// serialized markup without modifying the live editor or its selection.
+function serializePreservingWhitespace(root, outer = false) {
+    const preBlocks = el => el.matches('pre') ? [el] : Array.from(el.querySelectorAll('pre'));
+    const startsWithNewline = pre => pre.firstChild?.nodeType === Node.TEXT_NODE
+        && pre.firstChild.data.startsWith('\n');
+    if (preBlocks(root).some(startsWithNewline)) {
+        root = root.cloneNode(true);
+        for (const pre of preBlocks(root)) {
+            if (startsWithNewline(pre)) pre.firstChild.insertData(0, '\n');
+        }
+    }
+    return outer ? root.outerHTML : root.innerHTML;
+}
+
 export function formatHtmlForDisplay(html) {
     const input = String(html ?? '');
     try {
@@ -44,17 +59,16 @@ export function formatHtmlForDisplay(html) {
     return input;
 }
 
-function serializeNodesForDisplay(nodes, depth = 0, parentTag = '') {
+function serializeNodesForDisplay(nodes, depth = 0) {
     return nodes
-        .map((node) => serializeNodeForDisplay(node, depth, parentTag))
+        .map((node) => serializeNodeForDisplay(node, depth))
         .filter(Boolean)
         .join('\n');
 }
 
-function serializeNodeForDisplay(node, depth = 0, parentTag = '') {
+function serializeNodeForDisplay(node, depth = 0) {
     if (node.nodeType === Node.TEXT_NODE) {
         const value = node.textContent || '';
-        if (RAW_TEXT_TAGS.has(parentTag)) return indentRawText(value, depth);
         const collapsed = value.replace(/\s+/g, ' ').trim();
         return collapsed ? `${'  '.repeat(depth)}${collapsed}` : '';
     }
@@ -62,20 +76,15 @@ function serializeNodeForDisplay(node, depth = 0, parentTag = '') {
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
 
     const tag = node.tagName.toLowerCase();
+    const indent = '  '.repeat(depth);
+    if (PRESERVE_HTML_TAGS.has(tag)) return indent + serializePreservingWhitespace(node, true);
     const attrs = Array.from(node.attributes)
         .map((attr) => `${attr.name}="${attr.value.replace(/"/g, '&quot;')}"`)
         .join(' ');
     const openTag = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
-    const indent = '  '.repeat(depth);
 
     if (VOID_TAGS.has(tag)) {
         return `${indent}${openTag}`;
-    }
-
-    if (RAW_TEXT_TAGS.has(tag)) {
-        const rawText = node.textContent || '';
-        const indentedRaw = indentRawText(rawText, depth + 1);
-        return `${indent}${openTag}\n${indentedRaw}\n${indent}</${tag}>`;
     }
 
     const children = Array.from(node.childNodes);
@@ -83,14 +92,14 @@ function serializeNodeForDisplay(node, depth = 0, parentTag = '') {
         return `${indent}${openTag}</${tag}>`;
     }
 
-    const inlineOnly = children.every((child) => isInlineDisplayNode(child, tag));
+    const inlineOnly = children.every(isInlineDisplayNode);
     if (inlineOnly) {
         const inlineContent = children.map((child) => serializeInlineNode(child)).join('').trim();
         return `${indent}${openTag}${inlineContent}</${tag}>`;
     }
 
     const childContent = children
-        .map((child) => serializeNodeForDisplay(child, depth + 1, tag))
+        .map((child) => serializeNodeForDisplay(child, depth + 1))
         .filter(Boolean)
         .join('\n');
     return `${indent}${openTag}\n${childContent}\n${indent}</${tag}>`;
@@ -103,32 +112,20 @@ function serializeInlineNode(node) {
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
 
     const tag = node.tagName.toLowerCase();
+    if (PRESERVE_HTML_TAGS.has(tag)) return node.outerHTML;
     const attrs = Array.from(node.attributes)
         .map((attr) => `${attr.name}="${attr.value.replace(/"/g, '&quot;')}"`)
         .join(' ');
     const openTag = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
 
     if (VOID_TAGS.has(tag)) return openTag;
-    if (RAW_TEXT_TAGS.has(tag)) return `${openTag}${node.textContent || ''}</${tag}>`;
 
     const content = Array.from(node.childNodes).map((child) => serializeInlineNode(child)).join('');
     return `${openTag}${content}</${tag}>`;
 }
 
-function isInlineDisplayNode(node, parentTag) {
-    if (node.nodeType === Node.TEXT_NODE) {
-        return !RAW_TEXT_TAGS.has(parentTag);
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return true;
-    return INLINE_TAGS.has(node.tagName.toLowerCase());
-}
-
-function indentRawText(text, depth) {
-    const indent = '  '.repeat(depth);
-    return String(text)
-        .split('\n')
-        .map((line) => `${indent}${line}`)
-        .join('\n');
+function isInlineDisplayNode(node) {
+    return node.nodeType !== Node.ELEMENT_NODE || INLINE_TAGS.has(node.tagName.toLowerCase());
 }
 
 export function formatHtmlModeTextarea() {
@@ -172,10 +169,11 @@ export function setEditorHtml(html) {
     if (htmlEl) {
         htmlEl.value = state.isHtmlMode ? formatHtmlForDisplay(state.htmlModeRawHtml) : state.htmlModeRawHtml;
     }
+    editor?.dispatchEvent(new Event('note-loaded'));
     applySearchHighlights(state.searchTerm);
 }
 
-export function setHtmlMode(enabled) {
+export function setHtmlMode(enabled, { focus = true } = {}) {
     if (enabled) clearSearchHighlights();
     state.isHtmlMode = !!enabled;
     const editor = document.getElementById('noteContent');
@@ -187,7 +185,7 @@ export function setHtmlMode(enabled) {
 
     if (state.isHtmlMode) {
         state.htmlModeDirty = false;
-        state.htmlModeRawHtml = editor.innerHTML;
+        state.htmlModeRawHtml = serializePreservingWhitespace(editor);
         htmlEl.value = formatHtmlForDisplay(state.htmlModeRawHtml);
         htmlEl.hidden = false;
         editor.hidden = true;
@@ -195,7 +193,7 @@ export function setHtmlMode(enabled) {
         btn.classList.add('active');
         if (formatBtn) formatBtn.hidden = false;
         if (btnMobile) btnMobile.classList.add('active');
-        htmlEl.focus();
+        if (focus) htmlEl.focus();
     } else {
         // If the user edited the textarea, `htmlModeRawHtml` is updated on input.
         // If they did not, keep the original raw HTML (not the formatted display string).
@@ -208,6 +206,6 @@ export function setHtmlMode(enabled) {
         btn.classList.remove('active');
         if (formatBtn) formatBtn.hidden = true;
         if (btnMobile) btnMobile.classList.remove('active');
-        editor.focus();
+        if (focus) editor.focus();
     }
 }
