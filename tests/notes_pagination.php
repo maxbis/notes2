@@ -83,4 +83,11 @@ $db->query("DELETE FROM note_tags WHERE tag = 'later'");
 checkTags($db, [$even]);
 $db->query("DELETE FROM note_tags");
 checkTags($db, []);
-echo "Pagination and collection-wide tag checks passed.\n";
+$db->query("UPDATE notes SET title = CASE id
+    WHEN 1 THEN ' ROC .One' WHEN 3 THEN 'ROC.Two.more' WHEN 4 THEN 'roc.Three'
+    WHEN 5 THEN '.Hidden' WHEN 6 THEN '   .Empty' WHEN 7 THEN 'Café.Menu'
+    WHEN 8 THEN 'Cafe.Menu' WHEN 9 THEN 'ROC.Version 2.0' ELSE 'Ungrouped' END");
+if (page($db, ['view' => 'groups'])['groups'] !== ['ROC', 'Cafe', 'Café', 'ROC.Two', 'roc']) {
+    throw new RuntimeException('Unexpected collection-wide group prefixes');
+}
+echo "Pagination, tag and group checks passed.\n";

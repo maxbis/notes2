@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Move notes checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<div id="notesList" class="notes-list" style="max-width:330px;height:340px"></div>
+<input id="noteTitle"><span id="noteMeta"></span><span id="staleBanner" hidden></span>
+<pre id="result">Running</pre>
+<script type="module">
+import { renderNotesList, initNotes } from '../public/js/notes.js';
+import state from '../public/js/state.js';
+import { movedTitle, splitTitle } from '../public/js/note-groups.js';
+const $ = selector => document.querySelector(selector);
+const result = $('#result');
+const tick = (ms = 15) => new Promise(resolve => setTimeout(resolve, ms));
+const check = (ok, message) => { if (!ok) throw Error(message); };
+const key = 'notes2.folderState';
+const saved = localStorage.getItem(key);
+const original = 'ROC.React.Lesson 1.2';
+const source = () => $('[data-note-id="n0"]');
+const target = () => $('[data-group="work.react"]');
+let calls = 0, savedDraft = false, conflict = false;
+window.fetch = async (url, options) => {
+    if (url.endsWith('?view=groups')) return Response.json({ groups: ['ROC', 'ROC.React', 'Work', 'Work.React', 'Travel'] });
+    calls++;
+    const move = JSON.parse(options.body).move_note;
+    if (conflict) return Response.json({error:'Conflict'}, {status:409});
+    return Response.json({ hash_id: move.hash_id, title: move.title, version: move.expected_version + 1,
+        updated_at: '2026-01-03 12:00:00' });
+};
+function drag(element, name, transfer) {
+    const event = new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: transfer, clientY: 100 });
+    element.dispatchEvent(event);
+    return event.defaultPrevented;
+}
+try {
+    localStorage.setItem(key, JSON.stringify({'work.react':true}));
+    state.notes = [original, 'Work.React.Plan', 'ROC.Meeting'].map((title,i) =>
+        ({ hash_id:'n'+i, title, version:1, updated_at:'2026-01-01 12:00:00' }));
+    state.currentNote = {...state.notes[0]};
+    state.originalVersion = 1;
+    state.savedTitle = $('#noteTitle').value = original;
+    state.hasUnsavedChanges = true;
+    state.listView = 'groups';
+    initNotes({saveNote:async () => {
+        savedDraft = true;
+        state.originalVersion++;
+        state.hasUnsavedChanges = false;
+        return true;
+    }});
+    renderNotesList();
+    source().draggable = true;
+    const transfer = new DataTransfer();
+    drag(source(), 'dragstart', transfer);
+    check(!drag(source(), 'dragover', transfer), 'Reject current destination');
+    check(drag(target(), 'dragover', transfer) && target().classList.contains('drop-target'), 'Drop highlight');
+    await tick(630);
+    check(target().dataset.collapsed === 'false', 'Auto-expand');
+    drag(target().querySelector('.note-item'), 'drop', transfer);
+    await tick();
+    check(savedDraft && state.originalVersion === 3 && $('#noteTitle').value === 'Work.React.Lesson 1.2', 'Move after saving');
+    check(target().contains(source()) && !$('.drop-target'), 'Rendered destination');
+    $('.move-toast button').click();
+    await tick();
+    check(state.savedTitle === original && state.originalVersion === 4, 'Undo');
+    state.listView = 'all';
+    renderNotesList();
+    check(!source().draggable, 'Flat view disables dragging');
+    source().querySelector('button').click();
+    await tick();
+    check($('.move-options button:disabled').textContent.includes('ROC → React'), 'Disabled current group');
+    const bounds = $('.move-menu').getBoundingClientRect();
+    check(bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight, 'Menu fits viewport');
+    check(getComputedStyle($('.move-menu')).backgroundColor !== 'rgba(0, 0, 0, 0)', 'Opaque menu');
+    const filter = $('.move-menu input');
+    filter.value = 'travel';
+    filter.dispatchEvent(new Event('input'));
+    $('.move-options button').click();
+    await tick();
+    check(state.savedTitle === 'Travel..Lesson 1.2', 'Move to unloaded group and preserve dots');
+    const before = state.savedTitle;
+    conflict = true;
+    $('.move-toast button').click();
+    await tick();
+    check(state.savedTitle === before && calls === 4 && !$('#staleBanner').hidden, 'Version conflict');
+    check(movedTitle('ROC.Test', 'Other') === 'Test', 'Ungrouped');
+    check(splitTitle(movedTitle('ROC.2', 'Work.Week1')).title === '2', 'Numeric subgroup');
+    result.textContent = 'PASS';
+} catch (error) {
+    result.textContent = error.stack;
+} finally {
+    if (saved === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, saved);
+}
+</script>

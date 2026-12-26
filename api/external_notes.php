@@ -136,7 +136,7 @@ function handle_external_notes_request(): void
     }
     $group = trim($group);
     if (notes_external_string_length($group) > NOTES_EXTERNAL_API_MAX_GROUP_CHARS
-        || preg_match('/^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u', $group) !== 1) {
+        || preg_match('/^[\p{L}\p{N}][\p{L}\p{N} _-]*(?:\.[\p{L}\p{N}][\p{L}\p{N} _-]*)?$/u', $group) !== 1) {
         notes_external_error(400, 'validation_error', 'group contains unsupported characters or is too long.');
     }
     if (strcasecmp($group, NOTES_EXTERNAL_API_DEFAULT_GROUP) === 0) {

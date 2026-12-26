@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Group autocomplete test</title>
+<input id="noteTitle"><div id="groupSuggestions" hidden></div>
+<pre id="result">Running</pre>
+<script type="module">
+import { initGroupAutocomplete } from '../public/js/group-autocomplete.js';
+const input = document.querySelector('input');
+const list = document.querySelector('div');
+const result = document.querySelector('pre');
+let requests = 0;
+window.fetch = async () => {
+    requests++;
+    return Response.json({groups: ['ROC', 'roc', 'Road', 'Work', 'ROC.React', 'roc.react', 'ROC.Exams', 'Work.React']});
+};
+const tick = () => new Promise(resolve => setTimeout(resolve, 10));
+function type(value, caret = value.length) {
+    input.value = value;
+    input.setSelectionRange(caret, caret);
+    input.dispatchEvent(new Event('input'));
+}
+function key(key) {
+    input.dispatchEvent(new KeyboardEvent('keydown', {key}));
+}
+function check(ok, label) {
+    if (!ok) throw Error(label);
+}
+try {
+    initGroupAutocomplete();
+    input.focus();
+    type('r');
+    type('ro');
+    await tick();
+    check(!list.hidden && list.children.length === 2 && requests === 1, 'fast typing and case folding');
+    key('ArrowDown');
+    key('ArrowDown');
+    key('Enter');
+    check(input.value === 'Road.' && list.hidden, 'keyboard selection');
+    type('Road.wo');
+    await tick();
+    check(list.hidden, 'after dot');
+    type('ro.Lesson 1.2', 2);
+    await tick();
+    list.firstChild.click();
+    check(input.value === 'ROC.Lesson 1.2' && input.selectionStart === 4, 'rename');
+    type('roc.');
+    await tick();
+    check(!list.hidden && list.children.length === 2, 'children of current group');
+    type('roc.re');
+    await tick();
+    key('Tab');
+    check(input.value === 'ROC.React.' && list.hidden, 'subgroup completion');
+    type('ROC.ex.Lesson 1.2', 6);
+    await tick();
+    key('Enter');
+    check(input.value === 'ROC.Exams.Lesson 1.2', 'subgroup rename preserves title');
+    type('wo');
+    await tick();
+    key('Tab');
+    check(input.value === 'Work.', 'Tab completion');
+    type('ro');
+    key('Escape');
+    await tick();
+    check(list.hidden && input.value === 'ro', 'dismiss');
+    type('Other');
+    await tick();
+    check(list.hidden, 'implicit Other excluded');
+    result.textContent = 'PASS';
+} catch (error) {
+    result.textContent = error.stack;
+}
+</script>

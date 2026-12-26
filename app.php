@@ -140,7 +140,10 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                 <div class="editor-header">
                     <div class="editor-title-shell">
                         <span id="unsavedIndicator" class="unsaved-indicator" title="Unsaved changes"></span>
-                        <input type="text" id="noteTitle" placeholder="Untitled note" aria-label="Note title">
+                        <input type="text" id="noteTitle" placeholder="Untitled note" aria-label="Note title"
+                            autocomplete="off" role="combobox" aria-autocomplete="list"
+                            aria-expanded="false" aria-controls="groupSuggestions">
+                        <div id="groupSuggestions" role="listbox" aria-label="Note groups" hidden></div>
                         <div class="note-mode desktop-only" role="group" aria-label="Note mode">
                             <button type="button" id="noteEditBtn" aria-pressed="true" aria-keyshortcuts="Meta+Shift+P Control+Shift+P" title="Edit (Cmd/Ctrl+Shift+P)">
                                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15z"/></svg>Edit

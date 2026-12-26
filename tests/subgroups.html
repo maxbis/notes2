@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Subgroup sidebar checks</title>
+<div id="notesList"></div>
+<pre id="result">Running</pre>
+<script type="module">
+import { renderNotesList } from '../public/js/notes.js';
+import state from '../public/js/state.js';
+const key = 'notes2.folderState';
+const saved = localStorage.getItem(key);
+const result = document.getElementById('result');
+const header = path => document.querySelector('button[data-group="' + path + '"]');
+function check(ok, label) {
+    if (!ok) throw Error(label);
+}
+try {
+    localStorage.removeItem(key);
+    state.listView = 'groups';
+    state.notes = ['ROC.React.Lesson 1.2', 'roc. react .Two', 'Work.React.Plan',
+        'ROC.Version 2.0', 'ROC..Node.js', 'Plain', 'ROC.Meeting'].map((title, i) =>
+        ({ title, hash_id: String(i), updated_at: '2026-01-01 12:00:00' }));
+    renderNotesList();
+    const labels = () => [...document.querySelectorAll('.note-item-title')].map(el => el.textContent);
+    check(labels().join('|') === 'Lesson 1.2|Two|Version 2.0|Node.js|Meeting|Plan|Plain', 'titles and order');
+    check(header('roc.react').closest('.note-group-items').previousElementSibling === header('roc'), 'parent');
+    header('roc.react').click();
+    header('roc').click();
+    renderNotesList();
+    header('roc').click();
+    check(header('roc.react').nextElementSibling.hidden && !header('work.react').nextElementSibling.hidden,
+        'independent persisted collapse');
+    state.listView = 'all';
+    renderNotesList();
+    check(labels().includes('ROC.React.Lesson 1.2'), 'flat view');
+    result.textContent = 'PASS';
+} catch (error) {
+    result.textContent = error.stack;
+} finally {
+    if (saved === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, saved);
+}
+</script>

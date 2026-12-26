@@ -93,10 +93,43 @@ function handle_put(mysqli $conn): void {
         return;
     }
     try {
+        if (isset($data['move_note'])) {
+            [$status, $response] = move_note($conn, $data['move_note']);
+            http_response_code($status);
+            echo json_encode($response);
+            return;
+        }
         update_note_content($conn, $data);
     } catch (NotesNoteStorageException $e) {
         __notes_db_fail($conn, $e->getMessage());
     }
+}
+
+// Moves and undo only change the title, even when the editor has not loaded the body.
+function move_note(mysqli $conn, mixed $move): array {
+    $id = $move['hash_id'] ?? null;
+    $version = $move['expected_version'] ?? null;
+    $title = $move['title'] ?? null;
+    if (!is_string($id) || $id === '' || !is_int($version) || $version < 1
+        || !is_string($title) || preg_match('/^.{0,120}$/usD', $title) !== 1) {
+        return [400, ['error' => 'Invalid move or title exceeds 120 characters.']];
+    }
+
+    return notes_write_transaction($conn, function () use ($conn, $id, $version, $title): array {
+        $stmt = $conn->prepare('UPDATE notes SET title = ?, version = version + 1
+            WHERE hash_id = ? AND version = ?');
+        if (!$stmt || !$stmt->bind_param('ssi', $title, $id, $version) || !$stmt->execute()) {
+            throw new NotesNoteStorageException('move note');
+        }
+        if (!$stmt->affected_rows) {
+            return [409, ['error' => 'This note changed or was deleted. Refresh before moving it.']];
+        }
+        $stmt = $conn->prepare('SELECT hash_id, title, version, updated_at FROM notes WHERE hash_id = ?');
+        if (!$stmt || !$stmt->bind_param('s', $id) || !$stmt->execute()) {
+            throw new NotesNoteStorageException('reload moved note');
+        }
+        return [200, fetch_assoc_from_stmt($stmt)];
+    });
 }
 
 // Both operations lock the note before changing the default setting.

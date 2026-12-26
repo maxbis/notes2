@@ -2,6 +2,16 @@
 
 Een kleine webapplicatie voor het schrijven, ordenen en delen van notities.
 
+## Groepen en subgroepen
+
+- `ROC.Planning` staat direct in de groep ROC.
+- `ROC.React.Les 1` staat in de subgroep React van ROC. Punten na de tweede scheiding blijven in de titel staan.
+- `ROC.Versie 2.0` blijft direct onder ROC. Gebruik twee punten achter elkaar zoals `ROC..Node.js` om alle punten in de titel te behouden.
+- Typ `ROC.` om bestaande subgroepen te zien. Kies met de pijltjestoetsen en Enter of Tab. Escape sluit de lijst.
+- De schrijf-API accepteert ook een subgroep, bijvoorbeeld `"group": "ROC.React"`.
+
+In de weergave **Groups** kun je op de computer een notitie naar een groep of subgroep slepen. Houd de notitie even boven een ingeklapte groep om deze te openen. Via **•••** naast de notitie kun je ook op je telefoon een bestemming zoeken. Kies **Other** om de notitie uit de groep te halen. Met **Undo** kun je de laatste verplaatsing tien seconden lang terugdraaien.
+
 ## Externe schrijf-API
 
 `POST /api/notes` maakt vanuit een vertrouwde server-to-servertool één nieuwe notitie aan. De bestaande webinterface blijft `api.php` en cookie-authenticatie gebruiken.

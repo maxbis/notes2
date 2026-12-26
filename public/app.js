@@ -1,4 +1,5 @@
 // Main application entry point
+import { initGroupAutocomplete } from './js/group-autocomplete.js';
 import { initViewMode } from './js/view-mode.js';
 import state from './js/state.js';
 import { isMobileLayout, getPublicLink, getEditorLink, hasMeaningfulNoteContent } from './js/utils.js';
@@ -393,6 +394,7 @@ function setupEventListeners() {
     
     // Track changes on content change
     document.getElementById('noteTitle').addEventListener('input', trackChanges);
+    initGroupAutocomplete();
     document.getElementById('noteContent').addEventListener('input', trackChanges);
     initTagInput(trackChanges);
     const noteContentHtml = document.getElementById('noteContentHtml');

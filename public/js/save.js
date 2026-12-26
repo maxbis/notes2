@@ -6,7 +6,7 @@ import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
 import { updateTagsAfterSave, setCurrentTags, setSavedTags } from './tags.js';
 import { renderInspector, renderSaveStatus } from './inspector.js';
 import { upsertNoteSummary } from './note-summary.js';
-import { getPendingPinUpdate, updatePinButtons } from './notes.js';
+import { getPendingMetadataUpdate, updatePinButtons } from './notes.js';
 
 const CHANGE_CHECK_DELAY_MS = 400;
 
@@ -135,10 +135,10 @@ export async function saveNote(showFeedback = true, forceOverwrite = false) {
 
 async function performSave(showFeedback = true, forceOverwrite = false) {
     const existingHashId = state.currentNote?.hash_id;
-    const pendingPin = getPendingPinUpdate(existingHashId);
-    if (pendingPin) {
-        // Pinning advances the same version used by content saves.
-        await pendingPin;
+    const pendingMetadata = getPendingMetadataUpdate(existingHashId);
+    if (pendingMetadata) {
+        // Pinning or moving advances the same version used by content saves.
+        await pendingMetadata;
         if (state.currentNote?.hash_id !== existingHashId) return false;
     }
 
@@ -362,7 +362,7 @@ export async function saveBeforeUnload(event) {
     if (!state.hasUnsavedChanges) return;
 
     const note = state.currentNote;
-    const pending = state.unloadSaveInProgress || state.saveQueue.runnerPromise || getPendingPinUpdate(note?.hash_id);
+    const pending = state.unloadSaveInProgress || state.saveQueue.runnerPromise || getPendingMetadataUpdate(note?.hash_id);
     const draft = readDraft();
     if (!pending && !draftChanged(draft)) return;
     if (pending || (!note && state.newNoteHashId)) {

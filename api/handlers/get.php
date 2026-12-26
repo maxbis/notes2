@@ -430,6 +430,21 @@ function handle_get(mysqli $conn): void {
 
         $note = normalize_note_sharing(attach_tags_to_note($conn, fetch_assoc_from_stmt($stmt)));
         echo json_encode($note ? $note : ['error' => 'Note not found'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    } elseif (($_GET['view'] ?? '') === 'groups') {
+        // Count parents across all their children. Match splitTitle's decimal
+        // and empty segment rules without returning individual note titles.
+        $result = $conn->query("SELECT BINARY prefix AS path, COUNT(*) AS uses_count FROM (
+            SELECT TRIM(SUBSTRING_INDEX(title, '.', 1)) AS prefix
+            FROM notes WHERE LOCATE('.', title) > 1
+            UNION ALL
+            SELECT CONCAT(TRIM(SUBSTRING_INDEX(title, '.', 1)), '.',
+                TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(title, '.', 2), '.', -1)))
+            FROM notes WHERE title LIKE '%.%.%'
+                AND title NOT REGEXP '^[^.]+[.][^.]*[0-9][.][0-9]'
+        ) paths WHERE prefix <> '' AND prefix NOT LIKE '.%' AND prefix NOT LIKE '%.'
+        GROUP BY BINARY prefix ORDER BY uses_count DESC, path");
+        if (!$result) __notes_db_fail($conn, 'select group prefixes');
+        echo json_encode(['groups' => array_column($result->fetch_all(MYSQLI_ASSOC), 'path')]);
     } elseif (($_GET['view'] ?? '') === 'tags') {
         handle_available_tags($conn);
     } elseif (isset($_GET['view']) && $_GET['view'] === 'todos') {
@@ -440,6 +455,6 @@ function handle_get(mysqli $conn): void {
         if (!isset($_GET['view'])) {
             __notes_json_error(410, 'Full note list retired. Use ?view=list for summaries or ?id=... for one note.');
         }
-        __notes_json_error(400, 'Unknown view. Use list, tags or todos.');
+        __notes_json_error(400, 'Unknown view. Use list, groups, tags or todos.');
     }
 }

@@ -1,3 +1,5 @@
+import { splitTitle } from './note-groups.js';
+import { initNoteMoves } from './note-moves.js';
 // CRUD operations for notes
 import state, { API_ENDPOINT, AUTO_SAVE_DELAY_MS } from './state.js';
 import { readJsonResponse } from './api.js';
@@ -35,10 +37,10 @@ let notesQueryController = null;
 let notesQuerySequence = 0;
 let noteSelectionController = null;
 let noteSelectionSequence = 0;
-const pendingPinUpdates = new Map();
+const pendingMetadataUpdates = new Map();
 
-export function getPendingPinUpdate(hashId) {
-    return pendingPinUpdates.get(hashId);
+export function getPendingMetadataUpdate(hashId) {
+    return pendingMetadataUpdates.get(hashId);
 }
 
 function normalizePinnedFlag(note) {
@@ -59,7 +61,7 @@ export function updatePinButtons(note = null) {
     ['pinNoteBtn', 'pinNoteBtnMobile', 'pinNoteBtnInspector'].forEach((id) => {
         const btn = document.getElementById(id);
         if (!btn) return;
-        btn.disabled = !note || pendingPinUpdates.has(note.hash_id);
+        btn.disabled = !note || pendingMetadataUpdates.has(note.hash_id);
         if (id === 'pinNoteBtnInspector') {
             const labelElement = btn.querySelector('.inspector-action-label');
             if (labelElement) {
@@ -128,12 +130,15 @@ function noteSharingIndicatorHtml(note) {
 function noteItemHtml(note, title) {
     return `
         <div class="note-item ${state.selectedNoteHashId === note.hash_id ? 'active' : ''}"
+             draggable="${state.listView === 'groups' && matchMedia('(pointer: fine)').matches}"
              data-note-id="${escapeHtml(note.hash_id)}" onclick="window.selectNote('${note.hash_id}')">
+            <span class="note-grip" aria-hidden="true">⠿</span>
             <div class="note-item-header">
                 <div class="note-item-title">${normalizePinnedFlag(note) ? '<span class="note-item-pin" aria-hidden="true">📌</span>' : ''}${escapeHtml(title || 'Untitled')}</div>
                 <div class="note-item-trailing">
                     ${noteSharingIndicatorHtml(note)}
                     <div class="note-item-date">${formatDate(note.updated_at)}</div>
+                    <button class="note-move" type="button" title="Move to…" aria-label="Move ${escapeHtml(title || 'Untitled')} to…" aria-haspopup="dialog">•••</button>
                 </div>
             </div>
             <div class="note-item-preview">${escapeHtml((note.preview || '').substring(0, 100))}</div>
@@ -251,6 +256,7 @@ export function initNotes(deps) {
     saveNote = deps.saveNote;
     hideNotesSidebarForEditing = deps.hideNotesSidebarForEditing;
     showModal = deps.showModal;
+    initNoteMoves(renameNote);
 }
 
 function showStaleBanner() {
@@ -265,7 +271,7 @@ function hideStaleBanner() {
 
 export async function checkFreshness() {
     const hashId = state.currentNote?.hash_id;
-    if (!hashId || noteSelectionController || getPendingPinUpdate(hashId)) return;
+    if (!hashId || noteSelectionController || getPendingMetadataUpdate(hashId)) return;
     const selection = noteSelectionSequence;
 
     const now = Date.now();
@@ -278,7 +284,7 @@ export async function checkFreshness() {
         );
         const data = await readJsonResponse(response, 'checkFreshness');
         if (selection !== noteSelectionSequence || state.currentNote?.hash_id !== hashId
-            || getPendingPinUpdate(hashId)) return;
+            || getPendingMetadataUpdate(hashId)) return;
         if (response.ok && data && !data.error && data.version != null) {
             const serverVersion = Number(data.version);
             const localVersion = state.originalVersion != null ? Number(state.originalVersion) : null;
@@ -439,6 +445,13 @@ async function loadNextPage(list, filtered, cursor, button) {
     }
 }
 
+function getGroup(groups, name, prefix = '') {
+    const path = prefix + name;
+    const key = normalizeGroupKey(path);
+    if (!groups.has(key)) groups.set(key, { key, name, path, children: new Map(), items: [] });
+    return groups.get(key);
+}
+
 export function renderNotesList(searchTerm = '') {
     const notesList = document.getElementById('notesList');
     if (!notesList) return;
@@ -473,38 +486,34 @@ export function renderNotesList(searchTerm = '') {
 
     const groupState = loadGroupState();
     const groups = new Map();
-    const defaultGroup = 'Other';
+    for (const note of filteredNotes) {
+        const { parent, child, title } = splitTitle(note.title);
+        let group = getGroup(groups, parent);
+        if (child) group = getGroup(group.children, child, group.path + '.');
+        group.items.push({ note, title });
+    }
 
-    filteredNotes.forEach(note => {
-        const rawTitle = (note.title || 'Untitled').trim();
-        const dotIndex = rawTitle.indexOf('.');
-        const groupName = dotIndex > 0 ? rawTitle.slice(0, dotIndex).trim() || defaultGroup : defaultGroup;
-        const groupKey = normalizeGroupKey(groupName);
-        const itemTitle = dotIndex > 0 ? rawTitle.slice(dotIndex + 1).trim() || 'Untitled' : rawTitle;
-        const group = groups.get(groupKey) || { groupName, items: [] };
-        group.items.push({ note, itemTitle });
-        groups.set(groupKey, group);
-    });
-
-    notesList.innerHTML = Array.from(groups.entries()).map(([groupKey, { groupName, items }]) => {
+    function renderGroup({ key: groupKey, name: groupName, path, children, items }) {
         const isCollapsed = groupState[groupKey] === true;
         const itemsHtml = items
-            .map(({ note, itemTitle }) => noteItemHtml(note, itemTitle || 'Untitled'))
+            .map(({ note, title }) => noteItemHtml(note, title))
             .join('');
 
         return `
-            <div class="note-group" data-group="${escapeHtml(groupKey)}" data-collapsed="${isCollapsed ? 'true' : 'false'}">
+            <div class="note-group" data-path="${escapeHtml(path)}" data-group="${escapeHtml(groupKey)}" data-collapsed="${isCollapsed ? 'true' : 'false'}">
                 <button class="note-group-header" type="button" aria-expanded="${!isCollapsed}" data-group="${escapeHtml(groupKey)}">
                     <span class="note-group-caret" aria-hidden="true"></span>
                     <span class="note-group-title">${escapeHtml(groupName)}</span>
                 </button>
                 <div class="note-group-items" ${isCollapsed ? 'hidden' : ''}>
+                    ${Array.from(children.values(), renderGroup).join('')}
                     ${itemsHtml}
                 </div>
             </div>
         `;
-    }).join('');
+    }
 
+    notesList.innerHTML = Array.from(groups.values(), renderGroup).join('');
     renderPageButton(notesList, filteredView);
     notesList.querySelectorAll('.note-group-header').forEach(button => {
         button.addEventListener('click', () => {
@@ -636,8 +645,8 @@ export async function selectNote(hashId, { highlightTerm = '' } = {}) {
     renderNotesList(currentSearchTerm());
 
     try {
-        const pendingPin = getPendingPinUpdate(targetHashId);
-        if (pendingPin) await pendingPin;
+        const pendingMetadata = getPendingMetadataUpdate(targetHashId);
+        if (pendingMetadata) await pendingMetadata;
         if (requestSequence !== noteSelectionSequence) return;
 
         const response = await fetch(
@@ -713,26 +722,99 @@ export function openLastModifiedNote() {
     if (mostRecent) selectNote(mostRecent.hash_id);
 }
 
+// Serialize title changes with pins, editor saves and selection of the same note.
+async function renameNote(source, buildTitle) {
+    const id = source.hash_id;
+    const editing = state.currentNote?.hash_id === id;
+    const busy = () => noteSelectionController || getPendingMetadataUpdate(id);
+    if (busy()) throw new Error('Wait for the note to finish loading or saving.');
+    if (editing && (state.hasUnsavedChanges || state.saveQueue.runnerPromise)) {
+        if (!await saveNote(false) || state.hasUnsavedChanges || state.currentNote?.hash_id !== id || busy()) {
+            throw new Error('Finish saving this note before moving it.');
+        }
+    }
+
+    const known = state.notes.find(item => item.hash_id === id);
+    const note = editing ? state.currentNote : (known?.version > source.version ? known : source);
+    const previous = note.title || '';
+    const title = buildTitle(previous);
+    if (title === previous) return null;
+    const version = Number(editing ? state.originalVersion : note.version);
+    const pending = persistTitle(note, title, version);
+    // Other operations wait for completion. Only the move UI reports a failure.
+    pendingMetadataUpdates.set(id, pending.catch(() => {}));
+    updatePinButtons(state.currentNote);
+    try {
+        const updated = await pending;
+        return { previous, updated };
+    } finally {
+        pendingMetadataUpdates.delete(id);
+        updatePinButtons(state.currentNote);
+    }
+}
+
+async function persistTitle(note, title, version) {
+    const id = note.hash_id;
+    const response = await fetch(API_ENDPOINT, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ move_note: { hash_id: id, title, expected_version: version } })
+    });
+    const data = await readJsonResponse(response, 'moveNote');
+    if (!response.ok) {
+        if (response.status === 409 && state.currentNote?.hash_id === id) showStaleBanner();
+        throw new Error(data.error || 'Could not move this note.');
+    }
+    if (data.hash_id !== id || data.title !== title || Number(data.version) !== version + 1) {
+        throw new Error('Unexpected move response. Refresh to check the note.');
+    }
+    const fields = { title, version: version + 1, updated_at: data.updated_at };
+    for (const list of [state.notes, state.searchResults]) {
+        const row = list?.find(item => item.hash_id === id);
+        if (row && row.version < fields.version) Object.assign(row, fields);
+    }
+    // A search result can be beyond the last unfiltered page. Its new timestamp
+    // moves it ahead of that cursor, so include it before clearing the search.
+    if (!state.notes.some(item => item.hash_id === id)) {
+        upsertNoteSummary(state.notes, { ...note, ...fields });
+    }
+    state.notes = sortNotesByPinnedAndUpdated(state.notes);
+    if (state.currentNote?.hash_id === id && state.originalVersion === version) {
+        const input = document.getElementById('noteTitle');
+        // Keep edits typed while the move request was in flight.
+        if (input.value.trim() === state.savedTitle) input.value = title;
+        Object.assign(state.currentNote, fields);
+        state.savedTitle = title;
+        state.originalVersion = fields.version;
+        const date = new Date(fields.updated_at);
+        document.getElementById('noteMeta').textContent = 'Last updated: ' + date.toLocaleString();
+        if (!state.hasUnsavedChanges) updateLastSavedTime(date);
+        renderInspector();
+    }
+    refreshNotesView();
+    return { hash_id: id, ...fields };
+}
+
 export async function togglePinnedForCurrentNote() {
     const hashId = state.currentNote?.hash_id;
     const selection = noteSelectionSequence;
-    if (!hashId || noteSelectionController || getPendingPinUpdate(hashId)) return;
+    if (!hashId || noteSelectionController || getPendingMetadataUpdate(hashId)) return;
 
     if (state.hasUnsavedChanges || state.saveQueue.runnerPromise) {
         if (!await saveNote(false) || state.hasUnsavedChanges) return;
         if (selection !== noteSelectionSequence || noteSelectionController || state.currentNote?.hash_id !== hashId
-            || getPendingPinUpdate(hashId)) return;
+            || getPendingMetadataUpdate(hashId)) return;
     }
 
     const nextPinned = normalizePinnedFlag(state.currentNote) === 1 ? 0 : 1;
     const pending = updatePinnedNote(hashId, nextPinned);
-    pendingPinUpdates.set(hashId, pending);
+    pendingMetadataUpdates.set(hashId, pending);
     updatePinButtons(state.currentNote);
 
     try {
         await pending;
     } finally {
-        pendingPinUpdates.delete(hashId);
+        pendingMetadataUpdates.delete(hashId);
         if (state.currentNote?.hash_id === hashId) updatePinButtons(state.currentNote);
     }
 }
