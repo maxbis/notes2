@@ -7,7 +7,7 @@ import { setEditorHtml, setHtmlMode } from './editor.js';
 import { escapeHtml, formatDate, isMobileLayout } from './utils.js';
 import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
 import { showDeleteConfirmDialog } from './modals.js';
-import { getActiveTagFilters, refreshAvailableTags, updateTagsAfterSave, setCurrentTags, setSavedTags } from './tags.js';
+import { getActiveTagFilters, refreshAvailableTags, setCurrentTags, setSavedTags } from './tags.js';
 import { renderInspector } from './inspector.js';
 import { noteToSummary, upsertNoteSummary } from './note-summary.js';
 import { applySearchHighlights } from './search-highlights.js';
@@ -35,6 +35,11 @@ let notesQueryController = null;
 let notesQuerySequence = 0;
 let noteSelectionController = null;
 let noteSelectionSequence = 0;
+const pendingPinUpdates = new Map();
+
+export function getPendingPinUpdate(hashId) {
+    return pendingPinUpdates.get(hashId);
+}
 
 function normalizePinnedFlag(note) {
     return Number(note?.is_pinned) === 1 ? 1 : 0;
@@ -48,13 +53,13 @@ function sortNotesByPinnedAndUpdated(notes) {
     });
 }
 
-function updatePinButtons(note = null) {
+export function updatePinButtons(note = null) {
     const isPinned = normalizePinnedFlag(note) === 1;
     const label = isPinned ? 'Unpin' : 'Pin';
     ['pinNoteBtn', 'pinNoteBtnMobile', 'pinNoteBtnInspector'].forEach((id) => {
         const btn = document.getElementById(id);
         if (!btn) return;
-        btn.disabled = !note;
+        btn.disabled = !note || pendingPinUpdates.has(note.hash_id);
         if (id === 'pinNoteBtnInspector') {
             const labelElement = btn.querySelector('.inspector-action-label');
             if (labelElement) {
@@ -259,7 +264,9 @@ function hideStaleBanner() {
 }
 
 export async function checkFreshness() {
-    if (!state.currentNote || !state.currentNote.hash_id) return;
+    const hashId = state.currentNote?.hash_id;
+    if (!hashId || noteSelectionController || getPendingPinUpdate(hashId)) return;
+    const selection = noteSelectionSequence;
 
     const now = Date.now();
     if (now - lastFreshnessCheck < FRESHNESS_CHECK_THROTTLE_MS) return;
@@ -267,16 +274,17 @@ export async function checkFreshness() {
 
     try {
         const response = await fetch(
-            `${API_ENDPOINT}?id=${state.currentNote.hash_id}&fields=version,updated_at`
+            `${API_ENDPOINT}?id=${encodeURIComponent(hashId)}&fields=version,updated_at`
         );
         const data = await readJsonResponse(response, 'checkFreshness');
+        if (selection !== noteSelectionSequence || state.currentNote?.hash_id !== hashId
+            || getPendingPinUpdate(hashId)) return;
         if (response.ok && data && !data.error && data.version != null) {
             const serverVersion = Number(data.version);
             const localVersion = state.originalVersion != null ? Number(state.originalVersion) : null;
             if (serverVersion > localVersion) {
                 if (!state.hasUnsavedChanges) {
                     await refreshCurrentNote();
-                    hideStaleBanner();
                 } else {
                     showStaleBanner();
                 }
@@ -298,6 +306,7 @@ export function setupStaleBannerHandlers() {
 
     if (refreshBtn) {
         refreshBtn.addEventListener('click', async () => {
+            const hashId = state.currentNote?.hash_id;
             const confirmed = showModal
                 ? await showModal(
                     'Discard changes?',
@@ -306,10 +315,7 @@ export function setupStaleBannerHandlers() {
                     'Cancel'
                 )
                 : true;
-            if (confirmed) {
-                hideStaleBanner();
-                await refreshCurrentNote();
-            }
+            if (confirmed && state.currentNote?.hash_id === hashId) await refreshCurrentNote();
         });
     }
 
@@ -630,6 +636,10 @@ export async function selectNote(hashId, { highlightTerm = '' } = {}) {
     renderNotesList(currentSearchTerm());
 
     try {
+        const pendingPin = getPendingPinUpdate(targetHashId);
+        if (pendingPin) await pendingPin;
+        if (requestSequence !== noteSelectionSequence) return;
+
         const response = await fetch(
             `${API_ENDPOINT}?id=${encodeURIComponent(targetHashId)}`,
             { signal: noteSelectionController.signal }
@@ -664,6 +674,7 @@ export async function selectNote(hashId, { highlightTerm = '' } = {}) {
         setSavedTags(normalizedNote.tags || []);
         state.hasUnsavedChanges = false;
         clearTimeout(state.autoSaveTimer);
+        hideStaleBanner();
         updateUnsavedIndicator();
         state.originalVersion = normalizedNote.version != null ? Number(normalizedNote.version) : null;
         updatePinButtons(normalizedNote);
@@ -690,6 +701,7 @@ export async function selectNote(hashId, { highlightTerm = '' } = {}) {
         }
     } finally {
         if (requestSequence === noteSelectionSequence) {
+            noteSelectionController = null;
             setEditorLoading(false);
         }
     }
@@ -702,42 +714,62 @@ export function openLastModifiedNote() {
 }
 
 export async function togglePinnedForCurrentNote() {
-    if (!state.currentNote?.hash_id) return;
+    const hashId = state.currentNote?.hash_id;
+    const selection = noteSelectionSequence;
+    if (!hashId || noteSelectionController || getPendingPinUpdate(hashId)) return;
 
-    if (state.hasUnsavedChanges) {
+    if (state.hasUnsavedChanges || state.saveQueue.runnerPromise) {
         if (!await saveNote(false) || state.hasUnsavedChanges) return;
-        if (!state.currentNote?.hash_id) return;
+        if (selection !== noteSelectionSequence || noteSelectionController || state.currentNote?.hash_id !== hashId
+            || getPendingPinUpdate(hashId)) return;
     }
 
     const nextPinned = normalizePinnedFlag(state.currentNote) === 1 ? 0 : 1;
+    const pending = updatePinnedNote(hashId, nextPinned);
+    pendingPinUpdates.set(hashId, pending);
+    updatePinButtons(state.currentNote);
 
     try {
-        const updatedNote = await setPinned(state.currentNote.hash_id, nextPinned);
-        const normalizedNote = {
-            ...updatedNote,
-            tags: Array.isArray(updatedNote.tags) ? updatedNote.tags : [],
-            is_pinned: normalizePinnedFlag(updatedNote)
-        };
-        mergeSummaryIntoCollections(normalizedNote);
+        await pending;
+    } finally {
+        pendingPinUpdates.delete(hashId);
+        if (state.currentNote?.hash_id === hashId) updatePinButtons(state.currentNote);
+    }
+}
+
+async function updatePinnedNote(hashId, isPinned) {
+    try {
+        const updatedNote = await setPinned(hashId, isPinned);
+        const version = Number(updatedNote?.version);
+        if (updatedNote?.hash_id !== hashId || !Number.isInteger(version) || version < 1) {
+            throw new Error('Invalid pin response');
+        }
+
+        const pinFields = { is_pinned: normalizePinnedFlag(updatedNote), updated_at: updatedNote.updated_at, version };
+        for (const notes of [state.notes, state.searchResults]) {
+            const summary = notes?.find(note => note.hash_id === hashId);
+            if (summary && version > summary.version) Object.assign(summary, pinFields);
+        }
         state.notes = sortNotesByPinnedAndUpdated(state.notes);
         if (Array.isArray(state.searchResults)) {
             state.searchResults = sortNotesByPinnedAndUpdated(state.searchResults);
         }
-        state.currentNote = normalizedNote;
-        state.selectedNoteHashId = normalizedNote.hash_id;
-        updatePinButtons(normalizedNote);
-        state.savedTitle = normalizedNote.title || '';
-        state.savedContent = normalizedNote.content || '';
-        updateTagsAfterSave(normalizedNote);
-        setSavedTags(normalizedNote.tags || []);
-        setCurrentTags(normalizedNote.tags || []);
-        state.originalVersion = normalizedNote.version != null ? Number(normalizedNote.version) : null;
 
-        const updatedAt = new Date(normalizedNote.updated_at);
-        document.getElementById('noteMeta').textContent = `Last updated: ${updatedAt.toLocaleString()}`;
-        updateLastSavedTime(updatedAt);
-        renderInspector();
-        renderNotesList(document.getElementById('searchInput').value);
+        if (state.currentNote?.hash_id === hashId && version > state.originalVersion) {
+            state.currentNote.is_pinned = pinFields.is_pinned;
+            // A version gap means the server also has edits that this editor has not loaded.
+            if (state.originalVersion != null && version === state.originalVersion + 1) {
+                Object.assign(state.currentNote, pinFields);
+                state.originalVersion = version;
+                const updatedAt = new Date(pinFields.updated_at);
+                document.getElementById('noteMeta').textContent = `Last updated: ${updatedAt.toLocaleString()}`;
+                if (!state.hasUnsavedChanges) updateLastSavedTime(updatedAt);
+            } else {
+                showStaleBanner();
+            }
+            renderInspector();
+        }
+        renderNotesList(currentSearchTerm());
     } catch (error) {
         console.error('Error toggling pin state:', error);
         alert('Error updating pin state. Please try again.');
@@ -774,6 +806,7 @@ export async function createNewNote() {
     state.hasUnsavedChanges = false;
     state.originalVersion = null;
     updatePinButtons(null);
+    hideStaleBanner();
     clearTimeout(state.autoSaveTimer);
     syncCurrentNoteToUrl('');
 
@@ -917,13 +950,19 @@ export async function deleteNote() {
 }
 
 export async function refreshCurrentNote() {
-    if (!state.currentNote) return;
+    const hashId = state.currentNote?.hash_id;
+    if (!hashId || noteSelectionController) return;
+    const selection = noteSelectionSequence;
+    const revision = state.editRevision;
+    const version = state.originalVersion;
     
     try {
-        const response = await fetch(`${API_ENDPOINT}?id=${state.currentNote.hash_id}`);
+        const response = await fetch(`${API_ENDPOINT}?id=${encodeURIComponent(hashId)}`);
         const note = await readJsonResponse(response, 'refreshCurrentNote');
+        if (selection !== noteSelectionSequence || state.currentNote?.hash_id !== hashId
+            || revision !== state.editRevision || version !== state.originalVersion) return;
         
-        if (note && !note.error) {
+        if (response.ok && note?.hash_id === hashId && !note.error) {
             const normalizedNote = {
                 ...note,
                 tags: Array.isArray(note.tags) ? note.tags : [],
@@ -951,6 +990,7 @@ export async function refreshCurrentNote() {
             setSavedTags(normalizedNote.tags || []);
             state.hasUnsavedChanges = false;
             state.originalVersion = normalizedNote.version != null ? Number(normalizedNote.version) : null;
+            hideStaleBanner();
             
             // Update unsaved indicator
             updateUnsavedIndicator();

@@ -1,0 +1,268 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Editor write race checks</title>
+<body>
+<button id="newNoteBtn">New</button>
+<button id="shareLinkBtn">Sharing</button>
+<button id="editLinkBtn">Edit link</button>
+<button id="pinNoteBtn">Pin</button>
+<input id="searchInput">
+<div id="notesList"></div>
+<div id="staleBanner" hidden></div>
+<main class="editor">
+    <input id="noteTitle">
+    <div id="noteMeta"></div>
+    <span id="lastSaved"></span>
+    <button id="noteEditBtn">Edit</button>
+    <button id="noteViewBtn">View</button>
+    <button id="mobileNoteModeBtn">Mode</button>
+    <div class="toolbar">
+        <button id="bulletListBtn">Bullets</button>
+        <button id="numberedListBtn">Numbers</button>
+        <button id="insertDateBtn">Date</button>
+        <button id="insertCheckmarkBtn">Checkmark</button>
+    </div>
+    <div id="noteContent" contenteditable="true"></div>
+    <textarea id="noteContentHtml" hidden></textarea>
+    <div id="notePreview" hidden></div>
+</main>
+<div id="modalOverlay" class="modal-overlay" aria-hidden="true">
+    <div class="wp-dialog" role="dialog">
+        <h2 id="modalTitle"></h2>
+        <div id="modalMessage"></div>
+        <button id="modalConfirmBtn">Confirm</button>
+        <button id="modalCancelBtn">Cancel</button>
+    </div>
+</div>
+<pre id="results"></pre>
+<script type="module">
+import state from '../public/js/state.js';
+import { getEditorHtml } from '../public/js/editor.js';
+import { refreshCurrentNote } from '../public/js/notes.js';
+import { saveNote } from '../public/js/save.js';
+import { setCurrentTags } from '../public/js/tags.js';
+
+const byId = id => document.getElementById(id);
+const first = {
+    hash_id: 'first', title: 'First note', content: '<p>First body</p>', tags: ['first tag'],
+    is_pinned: 0, version: 1, updated_at: '2026-12-01T10:00:00Z'
+};
+const second = {
+    hash_id: 'second', title: 'Second note', content: '<p>Second body</p>', tags: ['second tag'],
+    is_pinned: 0, version: 3, updated_at: '2026-12-01T09:00:00Z'
+};
+const notes = new Map([[first.hash_id, first], [second.hash_id, second]]);
+const requests = [];
+const writes = [];
+const pendingReads = new Map();
+const clipboard = [];
+const alerts = [];
+const dialogOpen = () => byId('modalOverlay').getAttribute('aria-hidden') === 'false';
+const json = (data, status = 200) => Response.json(data, { status });
+const nextTurn = () => new Promise(resolve => setTimeout(resolve, 0));
+
+Object.defineProperty(navigator, 'clipboard', { value: {
+    writeText: async text => { clipboard.push(text); }
+} });
+window.alert = message => alerts.push(message);
+window.fetch = async (value, options = {}) => {
+    const url = new URL(value, location.href);
+    if (options.method) {
+        const body = JSON.parse(options.body);
+        writes.push(body);
+        const request = requests.shift();
+        if (!request) throw new Error('Unexpected request: ' + JSON.stringify(body));
+        request.receive(body);
+        return request.response;
+    }
+    const hashId = url.searchParams.get('id');
+    if (hashId) {
+        const request = pendingReads.get(hashId);
+        if (!request) return json(notes.get(hashId));
+        pendingReads.delete(hashId);
+        request.receive();
+        return request.response;
+    }
+    if (url.searchParams.get('view') === 'list') return json({ notes: [...notes.values()] });
+    return json({ tags: [] });
+};
+
+function holdRequest() {
+    let receive;
+    let respond;
+    const received = new Promise(resolve => { receive = resolve; });
+    const response = new Promise(resolve => { respond = resolve; });
+    return { receive, response, received, finish: (data, status) => respond(json(data, status)) };
+}
+
+function holdWrite() {
+    const request = holdRequest();
+    requests.push(request);
+    return request;
+}
+
+function check(condition, message) {
+    byId('results').textContent += (condition ? 'PASS ' : 'FAIL ') + message + '\n';
+    if (!condition) throw new Error(message);
+}
+
+async function waitFor(condition) {
+    const deadline = Date.now() + 2000;
+    while (!condition()) {
+        if (Date.now() > deadline) throw new Error('Timed out waiting for editor state');
+        await nextTurn();
+    }
+}
+
+function editTitle(title) {
+    byId('noteTitle').value = title;
+    byId('noteTitle').dispatchEvent(new Event('input'));
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+    try {
+        await waitFor(() => state.currentNote?.hash_id === first.hash_id);
+        editTitle('Draft title');
+        const shareFailure = holdWrite();
+        byId('shareLinkBtn').click();
+        await shareFailure.received;
+        shareFailure.finish(first, 503);
+        await waitFor(() => alerts.length === 1 && !state.saveQueue.runnerPromise);
+        check(!dialogOpen() && state.hasUnsavedChanges && state.savedTitle === first.title,
+            'HTTP save failure leaves the draft dirty and sharing closed');
+
+        const editLinkFailure = holdWrite();
+        byId('editLinkBtn').click();
+        await editLinkFailure.received;
+        editLinkFailure.finish({ error: 'Save failed' }, 500);
+        await waitFor(() => alerts.length === 2 && !state.saveQueue.runnerPromise);
+        check(!dialogOpen() && clipboard.length === 0, 'An unsuccessful save cannot copy an edit link');
+
+        const earlierDraft = holdWrite();
+        byId('shareLinkBtn').click();
+        await earlierDraft.received;
+        editTitle('Latest draft');
+        earlierDraft.finish({ ...first, title: 'Draft title', version: 2 });
+        await waitFor(() => state.originalVersion === 2 && !state.saveQueue.runnerPromise);
+        check(!dialogOpen() && state.hasUnsavedChanges && byId('noteTitle').value === 'Latest draft',
+            'New edits during a successful save keep sharing closed');
+
+        const latestDraft = holdWrite();
+        byId('shareLinkBtn').click();
+        await latestDraft.received;
+        const savedFirst = { ...first, title: 'Latest draft', version: 3 };
+        notes.set(first.hash_id, savedFirst);
+        latestDraft.finish(savedFirst);
+        await waitFor(dialogOpen);
+        check(!state.hasUnsavedChanges, 'Sharing opens once the latest draft is saved');
+        await window.selectNote(second.hash_id);
+        const publish = holdWrite();
+        byId('modalConfirmBtn').click();
+        const publishBody = await publish.received;
+        check(publishBody.set_sharing?.hash_id === first.hash_id,
+            'Sharing actions target the note shown when the dialog opened');
+        const publishedFirst = { ...savedFirst, is_published: 1, public_token: 'public-first' };
+        notes.set(first.hash_id, publishedFirst);
+        publish.finish(publishedFirst);
+        await waitFor(() => clipboard.length === 1);
+        await nextTurn();
+        check(state.currentNote.hash_id === second.hash_id && state.originalVersion === second.version
+            && state.notes.find(note => note.hash_id === first.hash_id).is_published === 1,
+            'A sharing response updates its note without replacing the open editor');
+        byId('modalCancelBtn').click();
+
+        await window.selectNote(first.hash_id);
+        const pinFirst = holdWrite();
+        byId('pinNoteBtn').click();
+        const pinFirstBody = await pinFirst.received;
+        check(byId('pinNoteBtn').disabled && pinFirstBody.set_pinned?.hash_id === first.hash_id,
+            'The selected note has one pin operation in flight');
+        await window.selectNote(second.hash_id);
+        const secondMeta = byId('noteMeta').textContent;
+        editTitle('Second draft');
+        setCurrentTags(['draft tag']);
+        pinFirst.finish({ ...publishedFirst, is_pinned: 1, version: 4 });
+        await waitFor(() => state.notes.find(note => note.hash_id === first.hash_id).is_pinned === 1);
+        check(state.selectedNoteHashId === second.hash_id && state.currentNote.hash_id === second.hash_id
+            && state.savedTitle === second.title && state.savedContent === second.content
+            && state.savedTags.join() === 'second tag' && state.currentTags.join() === 'draft tag'
+            && state.originalVersion === second.version && state.hasUnsavedChanges
+            && byId('noteTitle').value === 'Second draft' && byId('noteMeta').textContent === secondMeta
+            && getEditorHtml() === second.content && byId('pinNoteBtn').textContent === 'Pin',
+            'A late pin response leaves the newly selected note and its draft intact');
+
+        editTitle(second.title);
+        setCurrentTags(second.tags);
+        await saveNote(false);
+        const pinSecond = holdWrite();
+        byId('pinNoteBtn').click();
+        await pinSecond.received;
+        editTitle('Second draft after pin');
+        setCurrentTags(['new tag']);
+        const saveSecond = holdWrite();
+        const beforeSave = writes.length;
+        const saved = saveNote(false);
+        await nextTurn();
+        check(writes.length === beforeSave, 'A content save waits for the pending pin version');
+        pinSecond.finish({ ...second, is_pinned: 1, version: 4 });
+        const saveSecondBody = await saveSecond.received;
+        check(saveSecondBody.expected_version === 4 && saveSecondBody.tags.join() === 'new tag'
+            && saveSecondBody.title === 'Second draft after pin', 'The save keeps intervening edits and uses the pin version');
+        const savedSecond = { ...second, title: saveSecondBody.title, tags: saveSecondBody.tags, is_pinned: 1, version: 5 };
+        saveSecond.finish(savedSecond);
+        check(await saved, 'The queued content save completes');
+
+        const unpinSecond = holdWrite();
+        byId('pinNoteBtn').click();
+        await unpinSecond.received;
+        const remoteSecond = { ...savedSecond, title: 'Server edit', is_pinned: 0, version: 7 };
+        notes.set(second.hash_id, remoteSecond);
+        unpinSecond.finish(remoteSecond);
+        await waitFor(() => !byId('pinNoteBtn').disabled);
+        check(state.originalVersion === 5 && state.savedTitle === savedSecond.title
+            && byId('noteTitle').value === savedSecond.title && !byId('staleBanner').hidden,
+            'A pin response with an unseen server edit leaves the editor version unchanged');
+
+        editTitle('Draft before conflict');
+        const conflict = holdWrite();
+        byId('shareLinkBtn').click();
+        await conflict.received;
+        conflict.finish({ error: 'conflict', server_version: 7, behind_by: 2, updated_at: remoteSecond.updated_at }, 409);
+        await waitFor(dialogOpen);
+        const queuedSave = saveNote(false);
+        byId('modalCancelBtn').click();
+        const didSave = await queuedSave;
+        await nextTurn();
+        check(!didSave && !dialogOpen() && state.savedTitle === remoteSecond.title,
+            'A queued no-op after cancelling a conflict leaves sharing closed');
+
+        const delayedRefresh = holdRequest();
+        pendingReads.set(second.hash_id, delayedRefresh);
+        const refreshing = refreshCurrentNote();
+        await delayedRefresh.received;
+        await window.selectNote(first.hash_id);
+        delayedRefresh.finish(remoteSecond);
+        await refreshing;
+        check(state.currentNote.hash_id === first.hash_id && state.savedTitle === publishedFirst.title,
+            'A late refresh leaves the newly selected note intact');
+
+        byId('newNoteBtn').click();
+        editTitle('A new draft');
+        const create = holdWrite();
+        byId('editLinkBtn').click();
+        const draft = await create.received;
+        create.finish({ ...draft, version: 1, updated_at: first.updated_at }, 201);
+        await waitFor(dialogOpen);
+        check(state.currentNote.hash_id === draft.hash_id && clipboard.length === 2
+            && new URL(clipboard[1]).searchParams.get('note') === draft.hash_id,
+            'A new draft is created before its editable link is copied');
+        byId('modalCancelBtn').click();
+        byId('results').dataset.status = 'passed';
+    } catch (error) {
+        byId('results').dataset.status = 'failed';
+        byId('results').textContent += error.message + '\n';
+        throw error;
+    }
+});
+</script>
+<script type="module" src="../public/app.js"></script>

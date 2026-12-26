@@ -2,7 +2,6 @@
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/api/database.php';
 require_once __DIR__ . '/api/settings_helper.php';
-require_once __DIR__ . '/api/sharing_helper.php';
 
 $public_token = isset($_GET['id']) ? trim((string)$_GET['id']) : '';
 
@@ -61,7 +60,6 @@ if ($public_token === '') {
     if ($easyAccessEnabled) {
         try {
             $conn = getDBConnection();
-            ensure_note_sharing_schema($conn);
             $defaultHashId = get_setting($conn, 'public_default_hash_id');
             if ($defaultHashId !== null && $defaultHashId !== '') {
                 $stmtDefault = $conn->prepare(
@@ -94,22 +92,19 @@ if ($public_token === '') {
 
 try {
     $conn = getDBConnection();
-    ensure_note_sharing_schema($conn);
 } catch (Throwable $e) {
     render_error_page('Server error', 'Database connection failed.', 500);
 }
 
-$stmt = $conn->prepare("SELECT title, content, created_at, updated_at FROM notes WHERE public_token = ? AND is_published = 1 LIMIT 1");
-if (!$stmt) {
-    $conn->close();
-    render_error_page('Server error', 'Failed to prepare database query.', 500);
+try {
+    $stmt = $conn->prepare("SELECT title, content, created_at, updated_at FROM notes WHERE public_token = ? AND is_published = 1 LIMIT 1");
+    $stmt->bind_param("s", $public_token);
+    $stmt->execute();
+    $note = fetch_assoc_from_stmt($stmt);
+    $stmt->close();
+} catch (Throwable $e) {
+    render_error_page('Server error', 'The published note could not be loaded.', 500);
 }
-
-$stmt->bind_param("s", $public_token);
-$stmt->execute();
-$result = $stmt->get_result();
-$note = $result ? $result->fetch_assoc() : null;
-$stmt->close();
 $conn->close();
 
 if (!$note) {

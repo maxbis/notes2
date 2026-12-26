@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/note_preview.php';
+require_once __DIR__ . '/note_transaction.php';
 
 // Shared note creation used by both the browser API and the Bearer-token API.
 
@@ -31,10 +32,6 @@ class NotesNoteValidationException extends InvalidArgumentException
 {
 }
 
-class NotesNoteStorageException extends RuntimeException
-{
-}
-
 /**
  * Store one note using the application's canonical sanitizing and tag logic.
  *
@@ -58,37 +55,47 @@ function create_note(mysqli $conn, array $data, bool $attachTags = true): array
     $content = sanitize_note_html($content, $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS);
 
     $preview = notes_list_preview($content);
-    $stmt = $conn->prepare(
-        "INSERT INTO notes (hash_id, title, content, preview, is_pinned) VALUES (?, ?, ?, ?, ?)\n"
-        . "ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)"
-    );
-    if (!$stmt) {
-        throw new NotesNoteStorageException('Could not prepare note insert.');
-    }
-    $stmt->bind_param('ssssi', $hashId, $title, $content, $preview, $isPinned);
-    if (!$stmt->execute()) {
-        throw new NotesNoteStorageException('Could not insert note.');
-    }
+    $allowExistingDraft = $requestedHashId !== '';
+    return notes_write_transaction($conn, function () use (
+        $conn, $hashId, $title, $content, $preview, $isPinned, $tags, $attachTags, $allowExistingDraft
+    ): array {
+        $sql = 'INSERT INTO notes (hash_id, title, content, preview, is_pinned) VALUES (?, ?, ?, ?, ?)';
+        if ($allowExistingDraft) {
+            // Lock an existing draft without changing it and report zero as its insert ID.
+            $sql .= ' ON DUPLICATE KEY UPDATE id = id + LAST_INSERT_ID(0)';
+        }
+        $stmt = $conn->prepare($sql);
+        if (!$stmt) {
+            throw new NotesNoteStorageException('Could not prepare note insert.');
+        }
+        if (!$stmt->bind_param('ssssi', $hashId, $title, $content, $preview, $isPinned) || !$stmt->execute()) {
+            throw new NotesNoteStorageException('Could not insert note.');
+        }
 
-    $noteId = (int) $conn->insert_id;
-    // A repeated browser POST with the same draft ID is idempotent.
-    if ($stmt->affected_rows === 1 && $tags !== []) {
-        replace_note_tags($conn, $noteId, $tags);
-    }
+        $noteId = (int) $stmt->insert_id;
+        if ($noteId > 0 && $tags !== []) {
+            replace_note_tags($conn, $noteId, $tags);
+        }
 
-    $stmtReload = $conn->prepare('SELECT * FROM notes WHERE id = ?');
-    if (!$stmtReload) {
-        throw new NotesNoteStorageException('Could not prepare inserted note lookup.');
-    }
-    $stmtReload->bind_param('i', $noteId);
-    if (!$stmtReload->execute()) {
-        throw new NotesNoteStorageException('Could not load inserted note.');
-    }
+        $stmtReload = $conn->prepare('SELECT * FROM notes WHERE hash_id = ?');
+        if (!$stmtReload) {
+            throw new NotesNoteStorageException('Could not prepare inserted note lookup.');
+        }
+        if (!$stmtReload->bind_param('s', $hashId) || !$stmtReload->execute()) {
+            throw new NotesNoteStorageException('Could not load inserted note.');
+        }
 
-    $note = fetch_assoc_from_stmt($stmtReload);
-    if (!$note) {
-        throw new NotesNoteStorageException('Inserted note was not found.');
-    }
+        $note = fetch_assoc_from_stmt($stmtReload);
+        $stmtReload->close();
+        if (!$note) {
+            throw new NotesNoteStorageException('Inserted note was not found.');
+        }
 
-    return normalize_note_sharing($attachTags ? attach_tags_to_note($conn, $note) : $note);
+        // A retry can carry newer edits than the first, already committed POST.
+        // Let the browser reconcile those edits with a versioned save.
+        if ($allowExistingDraft && $noteId === 0) {
+            $note['draft_replayed'] = true;
+        }
+        return normalize_note_sharing($attachTags ? attach_tags_to_note($conn, $note) : $note);
+    });
 }

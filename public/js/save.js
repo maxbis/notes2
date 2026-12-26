@@ -6,6 +6,7 @@ import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
 import { updateTagsAfterSave, setCurrentTags, setSavedTags } from './tags.js';
 import { renderInspector, renderSaveStatus } from './inspector.js';
 import { upsertNoteSummary } from './note-summary.js';
+import { getPendingPinUpdate, updatePinButtons } from './notes.js';
 
 const CHANGE_CHECK_DELAY_MS = 400;
 
@@ -63,29 +64,6 @@ function getNewNoteHashId() {
     return state.newNoteHashId;
 }
 
-function updatePinButtonsForSavedNote(note = null) {
-    const isPinned = Number(note?.is_pinned) === 1;
-    const label = isPinned ? 'Unpin' : 'Pin';
-    ['pinNoteBtn', 'pinNoteBtnMobile', 'pinNoteBtnInspector'].forEach((id) => {
-        const btn = document.getElementById(id);
-        if (!btn) return;
-        btn.disabled = !note;
-        if (id === 'pinNoteBtnInspector') {
-            const labelElement = btn.querySelector('.inspector-action-label');
-            if (labelElement) {
-                labelElement.textContent = label;
-            } else {
-                btn.textContent = label;
-            }
-            btn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
-        } else {
-            btn.textContent = label;
-        }
-        btn.setAttribute('aria-label', note ? `${label} this note` : 'No note selected');
-        btn.setAttribute('title', note ? `${label} this note` : 'No note selected');
-    });
-}
-
 export function initSave(deps) {
     showConflictDialog = deps.showConflictDialog;
     refreshCurrentNote = deps.refreshCurrentNote;
@@ -133,7 +111,9 @@ export async function saveNote(showFeedback = true, forceOverwrite = false) {
                     state.saveQueue.pendingForceOverwrite = false;
 
                     // Perform the actual save
-                    lastResult = await performSave(nextShowFeedback, nextForceOverwrite);
+                    const result = await performSave(nextShowFeedback, nextForceOverwrite);
+                    // A no-op after a cancelled conflict must keep the failed save result.
+                    if (result !== null) lastResult = result;
                 }
 
                 // All saves complete - resolve all waiting promises
@@ -154,20 +134,28 @@ export async function saveNote(showFeedback = true, forceOverwrite = false) {
 }
 
 async function performSave(showFeedback = true, forceOverwrite = false) {
+    const existingHashId = state.currentNote?.hash_id;
+    const pendingPin = getPendingPinUpdate(existingHashId);
+    if (pendingPin) {
+        // Pinning advances the same version used by content saves.
+        await pendingPin;
+        if (state.currentNote?.hash_id !== existingHashId) return false;
+    }
+
     const draft = readDraft();
     const { title: rawTitle, html: content, tags } = draft;
     const title = rawTitle || 'Untitled';
     const revision = state.editRevision;
     if (!forceOverwrite && !draftChanged(draft)) {
         checkDraft(draft);
-        return true;
+        return null;
     }
     clearTimeout(state.changeCheckTimer);
     state.changeCheckTimer = null;
     const previousTitle = state.currentNote?.title || state.savedTitle || '';
 
     const timestamp = new Date().toISOString();
-    const saveType = state.currentNote ? 'UPDATE' : 'CREATE';
+    const saveType = existingHashId ? 'UPDATE' : 'CREATE';
     console.log(`[SAVE ${saveType}] ${timestamp} - Starting save operation`, {
         noteId: state.currentNote?.hash_id || 'NEW',
         title: title.substring(0, 50),
@@ -178,23 +166,23 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
     });
 
     try {
+        const hashId = existingHashId || getNewNoteHashId();
         let response;
         let attemptForceOverwrite = !!forceOverwrite;
-        if (state.currentNote) {
+        if (existingHashId) {
 
             while (true) {
                 // Update existing note
                 const updateData = {
-                    hash_id: state.currentNote.hash_id,
+                    hash_id: hashId,
                     title: title,
                     content: content,
                     tags: tags,
-                    is_pinned: Number(state.currentNote?.is_pinned) === 1 ? 1 : 0,
                     expected_version: state.originalVersion,
                     force_overwrite: !!attemptForceOverwrite
                 };
                 console.log(`[SAVE UPDATE] Sending PUT request`, {
-                    hash_id: state.currentNote.hash_id,
+                    hash_id: hashId,
                     titleLength: title.length,
                     contentLength: content.length
                 });
@@ -240,7 +228,7 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
         } else {
             // Create new note
             const createData = {
-                hash_id: getNewNoteHashId(),
+                hash_id: hashId,
                 title: title,
                 content: content,
                 tags: tags,
@@ -261,12 +249,13 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
 
         const savedNote = await readJsonResponse(response, `saveNote:${saveType}`);
 
-        if (savedNote.error) {
-            console.error(`[SAVE ERROR] Failed to save note:`, savedNote.error, {
+        if (!response.ok || savedNote?.error || savedNote?.hash_id !== hashId) {
+            const error = savedNote?.error || (response.ok ? 'Invalid save response' : `HTTP ${response.status}`);
+            console.error(`[SAVE ERROR] Failed to save note:`, error, {
                 noteId: state.currentNote?.hash_id,
                 responseStatus: response.status
             });
-            alert('Error saving note: ' + savedNote.error);
+            alert('Error saving note: ' + error);
             return false;
         }
 
@@ -308,7 +297,7 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
                 return new Date(b.updated_at) - new Date(a.updated_at);
             });
         }
-        updatePinButtonsForSavedNote(state.currentNote);
+        updatePinButtons(state.currentNote);
         updateTagsAfterSave(savedNote, attemptForceOverwrite);
 
         // Update saved state
@@ -397,7 +386,6 @@ export function saveBeforeUnload() {
                 title: title,
                 content: content,
                 tags: tags,
-                is_pinned: Number(state.currentNote?.is_pinned) === 1 ? 1 : 0,
                 expected_version: state.originalVersion,
                 force_overwrite: false
             }),

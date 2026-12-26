@@ -83,7 +83,6 @@ if (!headers_sent()) header('Content-Type: application/json; charset=UTF-8');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 try {
     $conn = getDBConnection();
-    ensure_note_sharing_schema($conn);
 } catch (Throwable $e) {
     global $__notes_debug;
     $extra = [];

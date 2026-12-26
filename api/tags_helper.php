@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/note_transaction.php';
+
 function normalize_note_tag(string $tag): string {
     $tag = preg_replace('/\s+/u', ' ', trim($tag)) ?? '';
     if ($tag === '') return '';
@@ -30,23 +32,19 @@ function normalize_note_tags($tags): array {
 
 function load_note_tags_for_note_id(mysqli $conn, int $noteId): array {
     $stmt = $conn->prepare("SELECT tag FROM note_tags WHERE note_id = ? ORDER BY tag ASC");
-    if (!$stmt) __notes_db_fail($conn, 'prepare: select note tags');
-    $stmt->bind_param("i", $noteId);
-    if (!$stmt->execute()) __notes_db_fail($conn, 'execute: select note tags');
+    if (!$stmt) {
+        throw new NotesNoteStorageException('prepare: select note tags');
+    }
+    if (!$stmt->bind_param('i', $noteId) || !$stmt->execute() || !$stmt->bind_result($tag)) {
+        throw new NotesNoteStorageException('execute: select note tags');
+    }
 
     $tags = [];
-    if (method_exists($stmt, 'get_result')) {
-        $result = $stmt->get_result();
-        if ($result !== false) {
-            while ($row = $result->fetch_assoc()) {
-                $tags[] = (string)($row['tag'] ?? '');
-            }
-        }
-    } else {
-        $stmt->bind_result($tag);
-        while ($stmt->fetch()) {
-            $tags[] = (string)$tag;
-        }
+    while (($fetched = $stmt->fetch()) === true) {
+        $tags[] = (string) $tag;
+    }
+    if ($fetched === false) {
+        throw new NotesNoteStorageException('fetch: select note tags');
     }
 
     return array_values(array_filter($tags, static fn($tag) => $tag !== ''));
@@ -94,18 +92,33 @@ function load_note_tags_map(mysqli $conn, array $noteIds): array {
 }
 
 function replace_note_tags(mysqli $conn, int $noteId, array $tags): void {
-    $stmtDelete = $conn->prepare("DELETE FROM note_tags WHERE note_id = ?");
-    if (!$stmtDelete) __notes_db_fail($conn, 'prepare: delete note tags');
-    $stmtDelete->bind_param("i", $noteId);
-    if (!$stmtDelete->execute()) __notes_db_fail($conn, 'execute: delete note tags');
+    // The writer holds the parent note lock. Delete by full primary key so
+    // InnoDB doesn't lock gaps where other notes can insert their first tag.
+    $current = load_note_tags_for_note_id($conn, $noteId);
+    $removed = array_diff($current, $tags);
+    $tags = array_diff($tags, $current);
+    if ($removed) {
+        $stmtDelete = $conn->prepare('DELETE FROM note_tags WHERE note_id = ? AND tag = ?');
+        if (!$stmtDelete || !$stmtDelete->bind_param('is', $noteId, $tag)) {
+            throw new NotesNoteStorageException('prepare: delete note tag');
+        }
+        foreach ($removed as $tag) {
+            if (!$stmtDelete->execute()) {
+                throw new NotesNoteStorageException('execute: delete note tag');
+            }
+        }
+    }
 
     if (!$tags) return;
 
     $stmtInsert = $conn->prepare("INSERT INTO note_tags (note_id, tag) VALUES (?, ?)");
-    if (!$stmtInsert) __notes_db_fail($conn, 'prepare: insert note tag');
+    if (!$stmtInsert || !$stmtInsert->bind_param('is', $noteId, $tag)) {
+        throw new NotesNoteStorageException('prepare: insert note tag');
+    }
     foreach ($tags as $tag) {
-        $stmtInsert->bind_param("is", $noteId, $tag);
-        if (!$stmtInsert->execute()) __notes_db_fail($conn, 'execute: insert note tag');
+        if (!$stmtInsert->execute()) {
+            throw new NotesNoteStorageException('execute: insert note tag');
+        }
     }
 }
 

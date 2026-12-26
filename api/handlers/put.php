@@ -29,6 +29,7 @@ if (!function_exists('normalize_note_pinned')) {
 }
 
 require_once __DIR__ . '/../note_preview.php';
+require_once __DIR__ . '/../note_transaction.php';
 
 function handle_put(mysqli $conn): void {
     // Update existing note or settings (e.g. public_default_hash_id)
@@ -156,108 +157,119 @@ function handle_put(mysqli $conn): void {
         echo json_encode($note, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         return;
     }
-    update_note_content($conn, $data);
+    try {
+        update_note_content($conn, $data);
+    } catch (NotesNoteStorageException $e) {
+        __notes_db_fail($conn, $e->getMessage());
+    }
 }
 
 function update_note_content(mysqli $conn, array $data): void {
     global $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS;
 
-    $hash_id = $data['hash_id'];
+    $hashId = $data['hash_id'];
     $title = $data['title'] ?? '';
     $content = $data['content'] ?? '';
     $tags = normalize_note_tags($data['tags'] ?? []);
     $content = sanitize_note_html($content, $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS);
 
     $preview = notes_list_preview($content);
-    $expected_version = isset($data['expected_version']) ? (int)$data['expected_version'] : null;
+    $expectedVersion = isset($data['expected_version']) ? (int)$data['expected_version'] : null;
     $forceOverwrite = isset($data['force_overwrite']) && $data['force_overwrite'];
-    
-    if (!$forceOverwrite && $expected_version === null) {
+
+    if (!$forceOverwrite && $expectedVersion === null) {
         http_response_code(400);
         echo json_encode(['error' => 'expected_version is required']);
         return;
     }
 
-    // Fetch current server version (needed for conflict responses and overwrite-copy logic)
-    $stmtCurrent = $conn->prepare("SELECT * FROM notes WHERE hash_id = ?");
-    if (!$stmtCurrent) __notes_db_fail($conn, 'prepare: select current note');
-    $stmtCurrent->bind_param("s", $hash_id);
-    if (!$stmtCurrent->execute()) __notes_db_fail($conn, 'execute: select current note');
-
-    $serverNote = fetch_assoc_from_stmt($stmtCurrent);
-    if (!$serverNote) {
-        http_response_code(404);
-        echo json_encode(['error' => 'Note not found']);
-        return;
-    }
-    $isPinned = normalize_note_pinned($data['is_pinned'] ?? ($serverNote['is_pinned'] ?? 0));
-    $serverVersion = isset($serverNote['version']) ? (int)$serverNote['version'] : null;
-
-    if (!$forceOverwrite) {
-        // Optimistic lock update: only update if the version matches expected_version
-        $stmt = $conn->prepare("UPDATE notes SET title = ?, content = ?, preview = ?, is_pinned = ?, version = version + 1 WHERE hash_id = ? AND version = ?");
-        if (!$stmt) __notes_db_fail($conn, 'prepare: optimistic update');
-        $stmt->bind_param("sssisi", $title, $content, $preview, $isPinned, $hash_id, $expected_version);
-
-        if (!$stmt->execute()) {
-            __notes_db_fail($conn, 'execute: optimistic update');
+    [$status, $response] = notes_write_transaction($conn, function () use (
+        $conn, $data, $hashId, $title, $content, $preview, $tags, $expectedVersion, $forceOverwrite
+    ): array {
+        // Keep the note locked through version comparison, backup, and tag replacement.
+        $stmtCurrent = $conn->prepare('SELECT * FROM notes WHERE hash_id = ? FOR UPDATE');
+        if (!$stmtCurrent) {
+            throw new NotesNoteStorageException('prepare: select current note');
+        }
+        if (!$stmtCurrent->bind_param('s', $hashId) || !$stmtCurrent->execute()) {
+            throw new NotesNoteStorageException('execute: select current note');
+        }
+        $serverNote = fetch_assoc_from_stmt($stmtCurrent);
+        $stmtCurrent->close();
+        if (!$serverNote) {
+            return [404, ['error' => 'Note not found']];
         }
 
-        if ($stmt->affected_rows === 0) {
-            http_response_code(409);
-            $behind_by = 0;
-            if ($serverVersion !== null && $expected_version !== null) {
-                $behind_by = max(0, $serverVersion - $expected_version);
-            }
-            echo json_encode([
+        $serverVersion = (int) $serverNote['version'];
+        if (!$forceOverwrite && $serverVersion !== $expectedVersion) {
+            return [409, [
                 'error' => 'conflict',
                 'server_version' => $serverVersion,
-                'expected_version' => $expected_version,
-                'behind_by' => $behind_by,
-                'updated_at' => $serverNote['updated_at'] ?? null,
-                'title' => $serverNote['title'] ?? null,
-                'content' => $serverNote['content'] ?? null,
-            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            return;
-        }
-    } else {
-        // Force overwrite path: only make a copy if we are behind (server_version > expected_version)
-        if ($expected_version !== null && $serverVersion !== null && $serverVersion > $expected_version) {
-            $serverNoteId = isset($serverNote['id']) ? (int)$serverNote['id'] : 0;
-            $serverTags = $serverNoteId > 0 ? load_note_tags_for_note_id($conn, $serverNoteId) : [];
-            $copy_hash_id = generateHashId();
-            $copy_title = ($serverNote['title'] ?? '') . ' (version overwritten)';
-            $copy_content = $serverNote['content'] ?? '';
-
-            $copy_preview = notes_list_preview($copy_content);
-            $stmtCopy = $conn->prepare("INSERT INTO notes (hash_id, title, content, preview, version) VALUES (?, ?, ?, ?, 1)");
-            if (!$stmtCopy) __notes_db_fail($conn, 'prepare: insert overwrite copy');
-            $stmtCopy->bind_param("ssss", $copy_hash_id, $copy_title, $copy_content, $copy_preview);
-            if (!$stmtCopy->execute()) __notes_db_fail($conn, 'execute: insert overwrite copy');
-            replace_note_tags($conn, (int)$conn->insert_id, $serverTags);
+                'expected_version' => $expectedVersion,
+                'behind_by' => max(0, $serverVersion - $expectedVersion),
+                'updated_at' => $serverNote['updated_at'],
+                'title' => $serverNote['title'],
+                'content' => $serverNote['content'],
+            ]];
         }
 
-        // Overwrite the original note unconditionally (but still bump version)
-        $stmt = $conn->prepare("UPDATE notes SET title = ?, content = ?, preview = ?, is_pinned = ?, version = version + 1 WHERE hash_id = ?");
-        if (!$stmt) __notes_db_fail($conn, 'prepare: force overwrite update');
-        $stmt->bind_param("sssis", $title, $content, $preview, $isPinned, $hash_id);
-
-        if (!$stmt->execute()) {
-            __notes_db_fail($conn, 'execute: force overwrite update');
+        $noteId = (int) $serverNote['id'];
+        if ($forceOverwrite && $expectedVersion !== null && $serverVersion > $expectedVersion) {
+            copy_overwritten_note($conn, $serverNote);
         }
-    }
 
-    $noteId = isset($serverNote['id']) ? (int)$serverNote['id'] : 0;
-    if ($noteId > 0) {
+        $isPinned = normalize_note_pinned($data['is_pinned'] ?? $serverNote['is_pinned']);
+        $stmt = $conn->prepare(
+            'UPDATE notes SET title = ?, content = ?, preview = ?, is_pinned = ?, version = version + 1'
+            . ' WHERE id = ?'
+        );
+        if (!$stmt) {
+            throw new NotesNoteStorageException('prepare: update note');
+        }
+        if (!$stmt->bind_param('sssii', $title, $content, $preview, $isPinned, $noteId) || !$stmt->execute()) {
+            throw new NotesNoteStorageException('execute: update note');
+        }
         replace_note_tags($conn, $noteId, $tags);
+
+        $stmtReload = $conn->prepare('SELECT * FROM notes WHERE id = ?');
+        if (!$stmtReload) {
+            throw new NotesNoteStorageException('prepare: reload updated note');
+        }
+        if (!$stmtReload->bind_param('i', $noteId) || !$stmtReload->execute()) {
+            throw new NotesNoteStorageException('execute: reload updated note');
+        }
+        $note = fetch_assoc_from_stmt($stmtReload);
+        $stmtReload->close();
+        if (!$note) {
+            throw new NotesNoteStorageException('Updated note was not found.');
+        }
+
+        return [200, normalize_note_sharing(attach_tags_to_note($conn, $note))];
+    });
+
+    http_response_code($status);
+    echo json_encode($response, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+}
+
+function copy_overwritten_note(mysqli $conn, array $note): void {
+    $hashId = generateHashId();
+    $suffix = ' (version overwritten)';
+    // Reserve room for the suffix in the 120-character title column.
+    $titleLimit = 120 - strlen($suffix);
+    preg_match('/^.{0,' . $titleLimit . '}/us', $note['title'] ?? '', $titleMatch);
+    $title = $titleMatch[0] . $suffix;
+    $content = $note['content'] ?? '';
+    $preview = notes_list_preview($content);
+    $tags = load_note_tags_for_note_id($conn, (int) $note['id']);
+
+    $stmt = $conn->prepare('INSERT INTO notes (hash_id, title, content, preview, version) VALUES (?, ?, ?, ?, 1)');
+    if (!$stmt) {
+        throw new NotesNoteStorageException('prepare: insert overwrite copy');
     }
-
-    // Return updated note
-    $stmtReload = $conn->prepare("SELECT * FROM notes WHERE hash_id = ?");
-    if (!$stmtReload) __notes_db_fail($conn, 'prepare: reload updated note');
-    $stmtReload->bind_param("s", $hash_id);
-    if (!$stmtReload->execute()) __notes_db_fail($conn, 'execute: reload updated note');
-
-    $note = normalize_note_sharing(attach_tags_to_note($conn, fetch_assoc_from_stmt($stmtReload)));
-    echo json_encode($note, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if (!$stmt->bind_param('ssss', $hashId, $title, $content, $preview) || !$stmt->execute()) {
+        throw new NotesNoteStorageException('execute: insert overwrite copy');
+    }
+    if ($tags !== []) {
+        replace_note_tags($conn, (int) $stmt->insert_id, $tags);
+    }
 }

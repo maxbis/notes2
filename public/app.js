@@ -10,7 +10,6 @@ import { saveNote, saveBeforeUnload, trackChanges } from './js/save.js';
 import { loadNotes, renderNotesList, filterNotes, refreshNotesView, selectNote, createNewNote, deleteNote, refreshCurrentNote, initNotes, checkFreshness, setupStaleBannerHandlers, startFreshnessInterval, stopFreshnessInterval, openLastModifiedNote, setupListViewTabs, togglePinnedForCurrentNote } from './js/notes.js';
 import { showModal, showLinkDialog, showConflictDialog, showDeleteConfirmDialog, showShareDialog, showPasteChoiceDialog } from './js/modals.js';
 import { setDefaultPublished, updateNoteSharing } from './js/api.js';
-import { upsertNoteSummary } from './js/note-summary.js';
 import { updateUnsavedIndicator, updateLastSavedTime } from './js/indicators.js';
 import { exportNoteToPdf } from './js/pdf-export.js';
 import { initMarkdownImport, setupMarkdownImport } from './js/markdown-import.js';
@@ -127,29 +126,34 @@ async function reloadPage() {
     }
 }
 
-async function manageSharingForCurrentNote() {
-    // Sharing is note-level state, so create or save the note first.
-    if (!state.currentNote) {
-        // Only attempt to create a note if there is any meaningful content;
-        // otherwise show a gentle hint.
+async function saveNoteForLink(dialogTitle, emptyDraftMessage) {
+    const hashId = state.currentNote?.hash_id ?? null;
+    if (hashId !== state.selectedNoteHashId) return null;
+
+    if (!hashId) {
         const title = (document.getElementById('noteTitle')?.value || '').trim();
         const content = (getEditorHtml() || '').trim();
         const tags = getCurrentTags();
 
         if (!hasMeaningfulNoteContent(title, content, tags)) {
-            await showModal('Sharing', 'Write something first, then publish the note.', 'OK', 'Close');
-            return;
+            await showModal(dialogTitle, emptyDraftMessage, 'OK', 'Close');
+            return null;
         }
-
-        await saveNote(false);
-        if (!state.currentNote || !state.currentNote.hash_id) {
-            await showModal('Sharing', 'Could not create the note. Please try again.', 'OK', 'Close');
-            return;
-        }
-    } else if (state.hasUnsavedChanges) {
-        // Save first so the shared view matches what the user sees.
-        await saveNote(false);
     }
+
+    if (!hashId || state.hasUnsavedChanges || state.saveQueue.runnerPromise) {
+        if (!await saveNote(false) || state.hasUnsavedChanges) return null;
+    }
+
+    const note = state.currentNote;
+    if (!note?.hash_id || (hashId && note.hash_id !== hashId)) return null;
+    return note;
+}
+
+async function manageSharingForCurrentNote() {
+    const note = await saveNoteForLink('Sharing', 'Write something first, then publish the note.');
+    if (!note || state.selectedNoteHashId !== note.hash_id) return;
+    const hashId = note.hash_id;
 
     const renderSharingSurfaces = () => {
         renderInspector();
@@ -165,13 +169,14 @@ async function manageSharingForCurrentNote() {
     };
 
     const applySharingAction = async (action) => {
-        const updatedNote = await updateNoteSharing(state.currentNote.hash_id, action);
-        state.currentNote = updatedNote;
-        upsertNoteSummary(state.notes, updatedNote);
-        if (Array.isArray(state.searchResults)) {
-            upsertNoteSummary(state.searchResults, updatedNote, false);
+        const updatedNote = await updateNoteSharing(hashId, action);
+        const fields = { public_token: updatedNote.public_token, is_published: updatedNote.is_published };
+        if (state.currentNote?.hash_id === hashId) Object.assign(state.currentNote, fields);
+        for (const notes of [state.notes, state.searchResults]) {
+            const summary = notes?.find(note => note.hash_id === hashId);
+            if (summary) Object.assign(summary, fields);
         }
-        if (action === 'disable' && state.publicDefaultHashId === updatedNote.hash_id) {
+        if (action === 'disable' && state.publicDefaultHashId === hashId) {
             state.publicDefaultHashId = null;
         }
         renderSharingSurfaces();
@@ -179,7 +184,7 @@ async function manageSharingForCurrentNote() {
     };
 
     await showShareDialog({
-        note: state.currentNote,
+        note,
         getUrl: (note) => getPublicLink(note?.public_token),
         onPublish: () => applySharingAction('publish'),
         onDisable: () => applySharingAction('disable'),
@@ -187,7 +192,7 @@ async function manageSharingForCurrentNote() {
         getPublicDefaultHashId: () => state.publicDefaultHashId,
         getDefaultPublishedNote,
         onSetDefaultPublished: async () => {
-            const result = await setDefaultPublished(state.currentNote?.hash_id ?? null);
+            const result = await setDefaultPublished(hashId);
             state.publicDefaultHashId = result.public_default_hash_id ?? null;
             renderSharingSurfaces();
         },
@@ -200,26 +205,10 @@ async function manageSharingForCurrentNote() {
 }
 
 async function copyEditorLinkForCurrentNote() {
-    if (!state.currentNote) {
-        const title = (document.getElementById('noteTitle')?.value || '').trim();
-        const content = (getEditorHtml() || '').trim();
-        const tags = getCurrentTags();
+    const note = await saveNoteForLink('Edit link', 'Write something first, then create an editable link.');
+    if (!note || state.selectedNoteHashId !== note.hash_id) return;
 
-        if (!hasMeaningfulNoteContent(title, content, tags)) {
-            await showModal('Edit link', 'Write something first, then create an editable link.', 'OK', 'Close');
-            return;
-        }
-
-        await saveNote(false);
-        if (!state.currentNote || !state.currentNote.hash_id) {
-            await showModal('Edit link', 'Could not create the note to generate an editable link. Please try again.', 'OK', 'Close');
-            return;
-        }
-    } else if (state.hasUnsavedChanges) {
-        await saveNote(false);
-    }
-
-    const url = getEditorLink(state.currentNote?.hash_id);
+    const url = getEditorLink(note.hash_id);
     if (!url) {
         await showModal('Edit link', 'No editable link could be generated for this note.', 'OK', 'Close');
         return;
@@ -228,7 +217,7 @@ async function copyEditorLinkForCurrentNote() {
     try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
             await navigator.clipboard.writeText(url);
-            await showShareDialog(url, { title: 'Editable link copied' });
+            await showModal('Edit link', 'Editable link copied.', 'OK', 'Close');
             return;
         }
     } catch (e) {
