@@ -40,37 +40,12 @@ function handle_put(mysqli $conn): void {
     if (array_key_exists('set_public_default', $data)) {
         $value = $data['set_public_default'];
         $hashId = (is_string($value) && $value !== '') ? $value : null;
-        if ($hashId !== null) {
-            $stmtDefaultCandidate = $conn->prepare(
-                "SELECT hash_id FROM notes
-                 WHERE hash_id = ? AND is_published = 1 AND public_token IS NOT NULL
-                 LIMIT 1"
-            );
-            if (!$stmtDefaultCandidate) __notes_db_fail($conn, 'prepare: validate public default');
-            $stmtDefaultCandidate->bind_param("s", $hashId);
-            if (!$stmtDefaultCandidate->execute()) __notes_db_fail($conn, 'execute: validate public default');
-            if (!fetch_assoc_from_stmt($stmtDefaultCandidate)) {
-                __notes_json_error(409, 'Only a Published note can become Default Published');
-            }
-
-            if (!set_setting($conn, 'public_default_hash_id', $hashId)) {
-                __notes_db_fail($conn, 'save public default');
-            }
-        } else {
-            if (!set_setting($conn, 'public_default_hash_id', '')) {
-                __notes_db_fail($conn, 'clear Default Published note');
-            }
+        if (!save_public_default($conn, $hashId)) {
+            __notes_json_error(409, 'Only a Published note can become Default Published');
         }
-
-        $storedHashId = get_setting($conn, 'public_default_hash_id');
-        $expectedHashId = $hashId ?? '';
-        if ($storedHashId !== $expectedHashId) {
-            __notes_json_error(500, 'Default Published setting was not saved');
-        }
-
         echo json_encode([
             'ok' => true,
-            'public_default_hash_id' => $storedHashId !== '' ? $storedHashId : null
+            'public_default_hash_id' => $hashId
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         return;
     }
@@ -85,48 +60,8 @@ function handle_put(mysqli $conn): void {
             __notes_json_error(400, 'Invalid sharing action');
         }
 
-        if ($action === 'disable') {
-            $stmtShare = $conn->prepare("UPDATE notes SET is_published = 0, public_token = NULL WHERE hash_id = ?");
-            if (!$stmtShare) __notes_db_fail($conn, 'prepare: disable sharing');
-            $stmtShare->bind_param("s", $hashId);
-        } else {
-            $token = generate_public_token();
-            if ($action === 'publish') {
-                $stmtShare = $conn->prepare(
-                    "UPDATE notes SET is_published = 1, public_token = COALESCE(public_token, ?) WHERE hash_id = ?"
-                );
-            } else {
-                $stmtShare = $conn->prepare(
-                    "UPDATE notes SET is_published = 1, public_token = ? WHERE hash_id = ?"
-                );
-            }
-            if (!$stmtShare) __notes_db_fail($conn, 'prepare: update sharing');
-            $stmtShare->bind_param("ss", $token, $hashId);
-        }
-
-        if (!$stmtShare->execute()) __notes_db_fail($conn, 'execute: update sharing');
-        if ($stmtShare->affected_rows === 0) {
-            $exists = $conn->prepare("SELECT id FROM notes WHERE hash_id = ?");
-            if (!$exists) __notes_db_fail($conn, 'prepare: check sharing note');
-            $exists->bind_param("s", $hashId);
-            if (!$exists->execute()) __notes_db_fail($conn, 'execute: check sharing note');
-            if (!fetch_assoc_from_stmt($exists)) {
-                __notes_json_error(404, 'Note not found');
-            }
-        }
-
-        if ($action === 'disable') {
-            $defaultHashId = get_setting($conn, 'public_default_hash_id');
-            if ($defaultHashId === $hashId) {
-                set_setting($conn, 'public_default_hash_id', '');
-            }
-        }
-
-        $stmtSharedNote = $conn->prepare("SELECT * FROM notes WHERE hash_id = ?");
-        if (!$stmtSharedNote) __notes_db_fail($conn, 'prepare: reload shared note');
-        $stmtSharedNote->bind_param("s", $hashId);
-        if (!$stmtSharedNote->execute()) __notes_db_fail($conn, 'execute: reload shared note');
-        $note = normalize_note_sharing(attach_tags_to_note($conn, fetch_assoc_from_stmt($stmtSharedNote)));
+        $note = change_note_sharing($conn, $hashId, $action);
+        if (!$note) __notes_json_error(404, 'Note not found');
         echo json_encode($note, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         return;
     }
@@ -162,6 +97,49 @@ function handle_put(mysqli $conn): void {
     } catch (NotesNoteStorageException $e) {
         __notes_db_fail($conn, $e->getMessage());
     }
+}
+
+// Both operations lock the note before changing the default setting.
+function save_public_default(mysqli $conn, ?string $hashId): bool {
+    return notes_write_transaction($conn, function () use ($conn, $hashId): bool {
+        if ($hashId !== null) {
+            $stmt = $conn->prepare('SELECT hash_id FROM notes
+                WHERE hash_id = ? AND is_published = 1 AND public_token IS NOT NULL FOR UPDATE');
+            if (!$stmt || !$stmt->bind_param('s', $hashId) || !$stmt->execute()) {
+                throw new NotesNoteStorageException('validate public default');
+            }
+            if (!fetch_assoc_from_stmt($stmt)) return false;
+        }
+        if (!set_setting($conn, 'public_default_hash_id', $hashId)) {
+            throw new NotesNoteStorageException('save public default');
+        }
+        return true;
+    });
+}
+
+function change_note_sharing(mysqli $conn, string $hashId, string $action): ?array {
+    return notes_write_transaction($conn, function () use ($conn, $hashId, $action): ?array {
+        $token = $action === 'disable' ? null : generate_public_token();
+        $published = (int) ($token !== null);
+        $tokenSql = $action === 'publish' ? 'COALESCE(public_token, ?)' : '?';
+        $stmt = $conn->prepare("UPDATE notes SET is_published = ?, public_token = $tokenSql WHERE hash_id = ?");
+        if (!$stmt || !$stmt->bind_param('iss', $published, $token, $hashId) || !$stmt->execute()) {
+            throw new NotesNoteStorageException('update sharing');
+        }
+        $reload = $conn->prepare('SELECT * FROM notes WHERE hash_id = ? FOR UPDATE');
+        if (!$reload || !$reload->bind_param('s', $hashId) || !$reload->execute()) {
+            throw new NotesNoteStorageException('reload shared note');
+        }
+        $note = fetch_assoc_from_stmt($reload);
+        if (!$note) return null;
+        if ($action === 'disable') {
+            $clear = $conn->prepare("UPDATE settings SET value = '' WHERE name = 'public_default_hash_id' AND value = ?");
+            if (!$clear || !$clear->bind_param('s', $hashId) || !$clear->execute()) {
+                throw new NotesNoteStorageException('clear public default');
+            }
+        }
+        return normalize_note_sharing(attach_tags_to_note($conn, $note));
+    });
 }
 
 function update_note_content(mysqli $conn, array $data): void {

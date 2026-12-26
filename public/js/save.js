@@ -258,6 +258,7 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
             alert('Error saving note: ' + error);
             return false;
         }
+        const replayedDraft = !existingHashId && savedNote.draft_replayed === true;
 
         console.log(`[SAVE SUCCESS] Note saved successfully`, {
             noteId: savedNote.hash_id,
@@ -305,7 +306,7 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
         state.savedContent = savedNote.content || '';
         setSavedTags(savedNote.tags || []);
         const editedDuringSave = revision !== state.editRevision;
-        if (!editedDuringSave) {
+        if (!editedDuringSave && !replayedDraft) {
             setCurrentTags(savedNote.tags || []);
             state.hasUnsavedChanges = false;
             clearTimeout(state.autoSaveTimer);
@@ -317,8 +318,17 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
         // Update last saved timestamp
         const savedAt = new Date(savedNote.updated_at);
         updateLastSavedTime(savedAt);
-        if (editedDuringSave) {
-            checkDraft(readDraft());
+        if (editedDuringSave || replayedDraft) {
+            const latestDraft = readDraft();
+            if (replayedDraft) latestDraft.title ||= 'Untitled';
+            checkDraft(latestDraft);
+            if (replayedDraft && state.hasUnsavedChanges) {
+                // This draft originally created version 1. Later server edits still require conflict resolution.
+                state.originalVersion = 1;
+                state.saveQueue.pending = true;
+                state.saveQueue.pendingShowFeedback ||= showFeedback;
+                state.saveQueue.pendingForceOverwrite = false;
+            }
         } else {
             updateUnsavedIndicator();
             renderInspector(draft);
@@ -348,162 +358,79 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
     }
 }
 
-export function saveBeforeUnload() {
-    // Prevent multiple simultaneous unload saves (can be triggered by visibilitychange, blur, and beforeunload)
-    if (state.unloadSaveInProgress) {
-        console.log(`[SAVE UNLOAD] Already saving, skipping duplicate call`);
+export async function saveBeforeUnload(event) {
+    if (!state.hasUnsavedChanges) return;
+
+    const note = state.currentNote;
+    const pending = state.unloadSaveInProgress || state.saveQueue.runnerPromise || getPendingPinUpdate(note?.hash_id);
+    const draft = readDraft();
+    if (!pending && !draftChanged(draft)) return;
+    if (pending || (!note && state.newNoteHashId)) {
+        // A pending write can advance the version. An earlier create may need a follow-up update.
+        if (event) {
+            event.preventDefault();
+            event.returnValue = true;
+        }
+        if (!pending) return saveNote(false);
         return;
     }
-    
-    // Save using fetch with keepalive for reliable sending during page unload
-    // The keepalive flag ensures the request continues even after the page starts unloading
-    const draft = readDraft();
-    const { title: rawTitle, html: content, tags } = draft;
-    const title = rawTitle || 'Untitled';
-    const revision = state.editRevision;
-    
-    if (!state.saveQueue.runnerPromise && !draftChanged(draft)) return;
-    if (state.hasUnsavedChanges && state.currentNote) {
-        state.unloadSaveInProgress = true;
-        
-        console.log(`[SAVE UNLOAD] Saving before page unload`, {
-            noteId: state.currentNote.hash_id,
-            title: title.substring(0, 50),
-            contentLength: content.length,
-            timestamp: new Date().toISOString()
-        });
-        
-        // Use fetch with keepalive flag - this is the standard way to send data during page unload.
-        // It's supported in all modern browsers and is more reliable than regular fetch.
-        // Do not force-overwrite conflicts here; a stale background tab should never create silent copies.
-        fetch(API_ENDPOINT, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                hash_id: state.currentNote.hash_id,
-                title: title,
-                content: content,
-                tags: tags,
-                expected_version: state.originalVersion,
-                force_overwrite: false
-            }),
-            keepalive: true  // Critical: allows request to complete even after page unloads
-        }).then(response => {
-            return readJsonResponse(response, 'saveBeforeUnload').then(data => {
-                if (data.error) {
-                    console.error(`[SAVE UNLOAD ERROR] Failed to save on unload:`, data.error);
-                } else {
-                    console.log(`[SAVE UNLOAD SUCCESS] Saved successfully on unload`, {
-                        noteId: data.hash_id,
-                        timestamp: data.updated_at
-                    });
-                    // Update state to reflect the successful save
-                    // This is critical: if the page doesn't unload (e.g., just tab switch), 
-                    // we need to update the version to avoid conflicts when user returns
-                    state.originalVersion = data.version != null ? Number(data.version) : null;
-                    state.savedTitle = data.title || '';
-                    state.savedContent = data.content || '';
-                    updateTagsAfterSave(data);
-                    setSavedTags(data.tags || []);
-                    if (revision === state.editRevision) {
-                        setCurrentTags(data.tags || []);
-                        state.hasUnsavedChanges = false;
-                    }
-                    // Update the note in the notes array
-                    upsertNoteSummary(state.notes, data);
-                    if (Array.isArray(state.searchResults)) {
-                        upsertNoteSummary(state.searchResults, data, false);
-                    }
-                    // Update UI indicators
-                    updateUnsavedIndicator();
-                    const savedAt = new Date(data.updated_at);
-                    updateLastSavedTime(savedAt);
-                    renderInspector();
-                }
-                // Reset flag after a delay to allow for potential retries if page doesn't unload
-                setTimeout(() => {
-                    state.unloadSaveInProgress = false;
-                }, 2000);
-            });
-        }).catch(err => {
-            // Silently fail - page is unloading anyway
-            console.error(`[SAVE UNLOAD EXCEPTION] Error during unload save:`, err);
-            // Reset flag after a delay
-            setTimeout(() => {
-                state.unloadSaveInProgress = false;
-            }, 2000);
-        });
-    } else if (state.hasUnsavedChanges && !state.currentNote) {
-        state.unloadSaveInProgress = true;
-        
-        // New note that hasn't been created on the server yet — try to create it on unload.
-        console.log(`[SAVE UNLOAD] Creating new note before page unload`, {
-            title: title.substring(0, 50),
-            contentLength: content.length,
-            timestamp: new Date().toISOString()
-        });
 
-        fetch(API_ENDPOINT, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                hash_id: getNewNoteHashId(),
-                title: title || 'Untitled',
-                content: content,
-                tags: tags,
-                is_pinned: 0
-            }),
+    const revision = state.editRevision;
+    const version = state.originalVersion;
+    const selection = state.selectedNoteHashId;
+    const hashId = note?.hash_id || getNewNoteHashId();
+    const body = {
+        hash_id: hashId,
+        title: draft.title || 'Untitled',
+        content: draft.html,
+        tags: draft.tags,
+        ...(note ? { expected_version: version, force_overwrite: false } : { is_pinned: 0 })
+    };
+
+    state.unloadSaveInProgress = true;
+    try {
+        const response = await fetch(API_ENDPOINT, {
+            method: note ? 'PUT' : 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
             keepalive: true
-        }).then(response => {
-            return readJsonResponse(response, 'saveBeforeUnload:create').then(data => {
-                if (data.error) {
-                    console.error(`[SAVE UNLOAD ERROR] Failed to create on unload:`, data.error);
-                } else {
-                    console.log(`[SAVE UNLOAD SUCCESS] Created successfully on unload`, {
-                        noteId: data.hash_id,
-                        timestamp: data.updated_at
-                    });
-                    // Update state to reflect the successful creation
-                    state.currentNote = data;
-                    state.newNoteHashId = null;
-                    state.originalVersion = data.version != null ? Number(data.version) : null;
-                    state.savedTitle = data.title || '';
-                    state.savedContent = data.content || '';
-                    updateTagsAfterSave(data);
-                    setSavedTags(data.tags || []);
-                    if (revision === state.editRevision) {
-                        setCurrentTags(data.tags || []);
-                        state.hasUnsavedChanges = false;
-                    }
-                    // Add a summary to the sidebar collection.
-                    upsertNoteSummary(state.notes, data);
-                    state.selectedNoteHashId = data.hash_id;
-                    // Update UI indicators
-                    updateUnsavedIndicator();
-                    const savedAt = new Date(data.updated_at);
-                    updateLastSavedTime(savedAt);
-                    renderInspector();
-                }
-                // Reset flag after a delay
-                setTimeout(() => {
-                    state.unloadSaveInProgress = false;
-                }, 2000);
-            });
-        }).catch(err => {
-            console.error(`[SAVE UNLOAD EXCEPTION] Error during unload create:`, err);
-            // Reset flag after a delay
-            setTimeout(() => {
-                state.unloadSaveInProgress = false;
-            }, 2000);
         });
-    } else {
-        console.log(`[SAVE UNLOAD] No save needed`, {
-            hasNote: !!state.currentNote,
-            hasUnsavedChanges: state.hasUnsavedChanges
-        });
+        const data = await readJsonResponse(response, 'saveBeforeUnload');
+        if (!response.ok || data?.error || data?.hash_id !== hashId) {
+            console.error('[SAVE UNLOAD ERROR] Could not save note', data?.error || response.status);
+            return;
+        }
+        // The normal queue can reconcile a replay with the local draft and handle resulting conflicts.
+        if (data.draft_replayed === true) return;
+        if (state.currentNote !== note || state.selectedNoteHashId !== selection || state.originalVersion !== version
+            || state.saveQueue.runnerPromise || (!note && state.newNoteHashId !== hashId)) return;
+
+        state.currentNote = data;
+        state.selectedNoteHashId = hashId;
+        state.newNoteHashId = null;
+        state.originalVersion = data.version != null ? Number(data.version) : null;
+        state.savedTitle = data.title || '';
+        state.savedContent = data.content || '';
+        setSavedTags(data.tags || []);
+        updateTagsAfterSave(data);
+        upsertNoteSummary(state.notes, data);
+        if (Array.isArray(state.searchResults)) {
+            upsertNoteSummary(state.searchResults, data, false);
+        }
+        updatePinButtons(data);
+        updateLastSavedTime(new Date(data.updated_at));
+        if (revision !== state.editRevision) {
+            checkDraft(readDraft());
+        } else {
+            setCurrentTags(data.tags || []);
+            state.hasUnsavedChanges = false;
+            clearTimeout(state.autoSaveTimer);
+            updateUnsavedIndicator();
+            renderInspector(draft);
+        }
+    } catch (error) {
+        console.error('[SAVE UNLOAD EXCEPTION] Error during unload save', error);
+    } finally {
+        state.unloadSaveInProgress = false;
     }
 }

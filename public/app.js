@@ -437,10 +437,9 @@ function setupEventListeners() {
     setupStaleBannerHandlers();
     
     // Save on page leave (closing tab/browser, navigating away)
-    window.addEventListener('beforeunload', (e) => {
+    window.addEventListener('beforeunload', (event) => {
         if (state.hasUnsavedChanges) {
-            // Save synchronously before leaving
-            saveBeforeUnload();
+            saveBeforeUnload(event);
         }
     });
 }

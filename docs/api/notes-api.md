@@ -61,12 +61,13 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
    - The shared helper separates blocks, strips tags, decodes entities and normalizes whitespace. It keeps up to 160 characters and adds an ellipsis when truncated.
    - List requests return the stored text. Only rows with a null preview need a temporary conversion while the backfill runs. An empty string is a completed preview.
    - Searches with `snippets=match` and a query generate contextual snippets from the full content.
-   - Follow the [preview migration procedure](../scripts/backfill-note-previews.md) before using the updated API.
+   - Follow the [database installation and upgrade procedure](../database/schema-and-migrations.md) before using the updated API.
 
 5. `POST` creates notes.
    - request JSON can contain `title`, `content`, `tags`, and `is_pinned`
    - note HTML is sanitized before insert
    - the inserted note is reloaded and returned with tags attached
+   - a repeated browser draft ID returns the existing note with `draft_replayed: true`. Save newer edits with a versioned PUT using the initial draft version.
 
 6. `POST /api/notes` creates notes for trusted external tools.
    - it is separate from the cookie-authenticated browser API

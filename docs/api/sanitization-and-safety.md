@@ -39,7 +39,7 @@ Document the backend safety rules that keep stored note HTML constrained, normal
    - block elements can keep only `indent-1` through `indent-4`
    - application-owned todo markup keeps only `todo-list`, `todo-item`, and `todo-checkbox`
    - todo IDs, ISO timestamps, completion labels, and checkbox accessibility attributes are validated individually
-   - the todo additions live in `api/sanitize.php` because `api/config.php` is installation-local and ignored by Git
+   - the todo additions in `api/sanitize.php` extend the shared policy tracked in `api/config.php`
 6. Numeric table attributes are normalized.
    - `colspan` and `rowspan` keep only digits
 7. Newlines inside `pre` and `code` are preserved through placeholder substitution so parser normalization does not collapse them.

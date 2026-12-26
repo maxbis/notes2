@@ -36,7 +36,7 @@ Document the overall structure of the Notes project so future feature docs have 
 5. Frontend data operations call `public/api.php`, which includes the API implementation and dispatches to method-specific handlers in `api/handlers/`.
 6. API handlers use shared helpers in `api/` for sanitization, tags, settings, pinning, database access, and error formatting.
 7. `public/public/index.php` includes `public.php` to render a sanitized note in a read-only layout.
-8. `schema.sql` currently documents additive schema changes for settings, note tags, and pinning support.
+8. Use `schema.sql` for fresh installations. Follow the [database upgrade procedure](database/schema-and-migrations.md) for existing installations.
 
 ## Edge Cases/Failure Modes
 

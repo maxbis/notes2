@@ -39,7 +39,7 @@
 import state from '../public/js/state.js';
 import { getEditorHtml } from '../public/js/editor.js';
 import { refreshCurrentNote } from '../public/js/notes.js';
-import { saveNote } from '../public/js/save.js';
+import { saveBeforeUnload, saveNote } from '../public/js/save.js';
 import { setCurrentTags } from '../public/js/tags.js';
 
 const byId = id => document.getElementById(id);
@@ -90,9 +90,14 @@ window.fetch = async (value, options = {}) => {
 function holdRequest() {
     let receive;
     let respond;
+    let rejectResponse;
     const received = new Promise(resolve => { receive = resolve; });
-    const response = new Promise(resolve => { respond = resolve; });
-    return { receive, response, received, finish: (data, status) => respond(json(data, status)) };
+    const response = new Promise((resolve, reject) => { respond = resolve; rejectResponse = reject; });
+    return {
+        receive, response, received,
+        finish: (data, status) => respond(json(data, status)),
+        loseResponse: () => rejectResponse(new TypeError('Connection lost'))
+    };
 }
 
 function holdWrite() {
@@ -201,6 +206,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         setCurrentTags(['new tag']);
         const saveSecond = holdWrite();
         const beforeSave = writes.length;
+        const unloadWithPin = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(unloadWithPin);
+        check(unloadWithPin.defaultPrevented && writes.length === beforeSave,
+            'Dirty unload during a pin prompts before leaving without sending a competing write');
         const saved = saveNote(false);
         await nextTurn();
         check(writes.length === beforeSave, 'A content save waits for the pending pin version');
@@ -257,6 +266,73 @@ document.addEventListener('DOMContentLoaded', async () => {
             && new URL(clipboard[1]).searchParams.get('note') === draft.hash_id,
             'A new draft is created before its editable link is copied');
         byId('modalCancelBtn').click();
+
+        byId('newNoteBtn').click();
+        editTitle('Original draft');
+        const lostCreate = holdWrite();
+        const lostSave = saveNote(false);
+        const originalDraft = await lostCreate.received;
+        lostCreate.loseResponse();
+        check(!await lostSave && state.hasUnsavedChanges, 'A lost create response keeps the draft pending');
+
+        editTitle('Edited after connection was lost');
+        const replay = holdWrite();
+        const followUp = holdWrite();
+        byId('shareLinkBtn').click();
+        const replayBody = await replay.received;
+        check(replayBody.hash_id === originalDraft.hash_id, 'Retrying a draft uses its original ID');
+        replay.finish({ ...originalDraft, updated_at: first.updated_at, version: 1, draft_replayed: true });
+        const update = await followUp.received;
+        check(update.expected_version === 1 && update.force_overwrite === false
+            && update.title === replayBody.title && !dialogOpen() && state.hasUnsavedChanges,
+            'Sharing waits for a versioned save of changes made after a replayed create');
+        followUp.finish({ ...originalDraft, title: update.title, updated_at: first.updated_at, version: 2 });
+        await waitFor(dialogOpen);
+        check(!state.hasUnsavedChanges && state.savedTitle === update.title,
+            'A successful follow-up save allows sharing');
+        byId('modalCancelBtn').click();
+
+        editTitle('Draft during unload');
+        const lateUnload = holdWrite();
+        const unloading = saveBeforeUnload();
+        await lateUnload.received;
+        editTitle(update.title);
+        await saveNote(false);
+        await window.selectNote(first.hash_id);
+        lateUnload.finish({ ...originalDraft, title: 'Draft during unload', updated_at: first.updated_at, version: 3 });
+        await unloading;
+        check(state.currentNote.hash_id === first.hash_id && state.savedTitle === publishedFirst.title,
+            'A late unload response leaves the newly selected note intact');
+
+        byId('newNoteBtn').click();
+        editTitle('Draft for unload replay');
+        const unloadReplay = holdWrite();
+        const unloadingDraft = saveBeforeUnload();
+        const unloadDraft = await unloadReplay.received;
+        unloadReplay.finish({ ...unloadDraft, title: 'Stored draft', updated_at: first.updated_at, version: 1, draft_replayed: true });
+        await unloadingDraft;
+        check(state.currentNote === null && state.newNoteHashId === unloadDraft.hash_id && state.hasUnsavedChanges
+            && byId('noteTitle').value === unloadDraft.title, 'An unload replay leaves newer draft edits pending');
+
+        const reconcile = holdWrite();
+        const reconcileUpdate = holdWrite();
+        const unloadNeedsReconcile = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(unloadNeedsReconcile);
+        const reconcileBody = await reconcile.received;
+        check(unloadNeedsReconcile.defaultPrevented && reconcileBody.hash_id === unloadDraft.hash_id,
+            'Unloading an uncertain draft prompts and starts normal reconciliation');
+        const remoteDraft = { ...unloadDraft, title: 'Remotely edited draft', updated_at: first.updated_at, version: 3 };
+        notes.set(remoteDraft.hash_id, remoteDraft);
+        reconcile.finish({ ...remoteDraft, draft_replayed: true });
+        const reconcileUpdateBody = await reconcileUpdate.received;
+        check(reconcileUpdateBody.expected_version === 1 && reconcileUpdateBody.force_overwrite === false,
+            'Reconciliation uses the original version even when the replay returns a newer note');
+        reconcileUpdate.finish({ error: 'conflict', server_version: 3, behind_by: 2, updated_at: remoteDraft.updated_at }, 409);
+        await waitFor(dialogOpen);
+        byId('modalCancelBtn').click();
+        await waitFor(() => !state.saveQueue.runnerPromise);
+        check(state.originalVersion === 3 && state.savedTitle === remoteDraft.title && !dialogOpen(),
+            'Cancelling reconciliation loads the remote note without overwriting it');
         byId('results').dataset.status = 'passed';
     } catch (error) {
         byId('results').dataset.status = 'failed';

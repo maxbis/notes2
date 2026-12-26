@@ -854,6 +854,7 @@ export async function deleteNote() {
     // whether this is a local discard or a server-side delete.
     const noteToDelete = state.currentNote;
     if (!noteToDelete) {
+        state.newNoteHashId = null;
         state.hasUnsavedChanges = false;
         state.savedTitle = '';
         state.savedContent = '';

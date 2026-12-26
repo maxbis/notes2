@@ -44,8 +44,7 @@ function sanitize_note_html($html, $allowedTags, $allowedAttrsByTag, $forbiddenT
     }
 
     $allowedSet = array_fill_keys(array_map('strtolower', $allowedTags), true);
-    // Application-owned editor markup belongs here because api/config.php is
-    // installation-local and ignored.
+    // Extend the shared allowlist with editor-specific markup.
     $allowedSet['small'] = true;
     $allowedSet['span'] = true;
     $forbiddenSet = array_fill_keys(array_map('strtolower', $forbiddenTags), true);

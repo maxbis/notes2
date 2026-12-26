@@ -63,7 +63,7 @@ function transaction_test_state(mysqli $db): array
     ];
 }
 
-function transaction_test_overlap(mysqli $db, string $database, string $operation, array $data): array
+function transaction_test_overlap(mysqli $db, string $database, string $operation, array $data): array|bool
 {
     $command = [PHP_BINARY, __FILE__, 'worker', $database, $operation, json_encode($data, JSON_THROW_ON_ERROR)];
     $worker = proc_open($command, [1 => ['pipe', 'w'], 2 => STDERR], $pipes);
@@ -104,7 +104,12 @@ if (($argv[1] ?? '') === 'worker') {
     $worker = transaction_test_connection($database);
     $data = json_decode($payload, true, 512, JSON_THROW_ON_ERROR);
     fwrite(STDOUT, "$worker->thread_id\n");
-    $result = $operation === 'create' ? create_note($worker, $data) : transaction_test_put($worker, $data);
+    $result = match ($operation) {
+        'create' => create_note($worker, $data),
+        'default' => save_public_default($worker, $data['hash_id']),
+        'disable' => change_note_sharing($worker, $data['hash_id'], 'disable'),
+        'put' => transaction_test_put($worker, $data),
+    };
     fwrite(STDOUT, json_encode($result, JSON_THROW_ON_ERROR));
     exit;
 }
@@ -145,10 +150,25 @@ try {
     $db->rollback();
     verify_transaction($status === 200 && $other['tags'] === ['right'], 'unrelated notes can acquire first tags concurrently');
 
+    change_note_sharing($db, $left['hash_id'], 'publish');
+    change_note_sharing($db, $right['hash_id'], 'publish');
+    save_public_default($db, $left['hash_id']);
+    $db->begin_transaction();
+    set_setting($db, 'public_default_hash_id', $right['hash_id']);
+    transaction_test_overlap($db, $database, 'disable', $left);
+    verify_transaction(get_setting($observer, 'public_default_hash_id') === $right['hash_id'],
+        'disabling a note preserves a concurrently chosen default');
+    $db->begin_transaction();
+    $db->query('UPDATE notes SET is_published = 0, public_token = NULL WHERE id = ' . (int) $right['id']);
+    set_setting($db, 'public_default_hash_id', '');
+    $accepted = transaction_test_overlap($db, $database, 'default', $right);
+    verify_transaction(!$accepted && get_setting($observer, 'public_default_hash_id') === '',
+        'default selection waits for an in-flight revocation and rejects the private note');
+
     $draft['tags'] = ['draft-tag'];
     $created = create_note($db, $draft);
     $duplicate = create_note($db, array_replace($draft, ['title' => 'Duplicate', 'tags' => ['reject-me']]));
-    verify_transaction(!isset($created['draft_replayed']) && $duplicate === $created + ['draft_replayed' => true]
+    verify_transaction(!isset($created['draft_replayed']) && ($duplicate['draft_replayed'] ?? false) === true && array_diff_key($duplicate, ['draft_replayed' => true]) === $created
         && $created['tags'] === ['draft-tag'], 'draft retry identifies the saved note and tags with found rows enabled');
 
     $save = [
