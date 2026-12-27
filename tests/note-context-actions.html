@@ -31,7 +31,7 @@
 <script type="module">
 import state, { activateNote, resetDraftState } from '../public/js/state.js';
 import { initNotes, renderNotesList, selectNote, getPendingMetadataUpdate } from '../public/js/notes.js';
-import { manageNoteSharing, copyNoteEditorLink, exportNotePdf } from '../public/js/note-actions.js';
+import { manageNoteSharing, copyNoteEditorLink, exportNotePdf, exportNoteMarkdown } from '../public/js/note-actions.js';
 import { initNoteHistory, openNoteHistory } from '../public/js/note-history.js';
 
 const $ = selector => document.querySelector(selector);
@@ -43,6 +43,14 @@ async function waitFor(condition) {
 }
 const notes = new Map();
 const requests = [], clipboard = [], alerts = [], prints = [];
+const downloads = [];
+const originalCreateUrl = URL.createObjectURL;
+const originalRevokeUrl = URL.revokeObjectURL;
+const originalAnchorClick = HTMLAnchorElement.prototype.click;
+let downloadBlob;
+URL.createObjectURL = blob => { downloadBlob = blob; return 'blob:fixture'; };
+URL.revokeObjectURL = () => {};
+HTMLAnchorElement.prototype.click = function () { downloads.push({filename:this.download, blob:downloadBlob}); };
 let failRead = false, failRestore = false, finishPin = null, delayPin = false, saves = 0;
 let finishRestore = null, delayRestore = false;
 window.alert = message => alerts.push(message);
@@ -110,8 +118,8 @@ function context(id = 'target') {
     const row = $(`[data-note-id="${id}"]`);
     row.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:innerWidth-1, clientY:innerHeight-1}));
 }
-function action(label) {
-    context();
+function action(label, id = 'target') {
+    context(id);
     const button = [...document.querySelectorAll('.note-context-menu button')].find(item => item.textContent === label);
     check(button && !button.disabled, label + ' is available');
     button.click();
@@ -138,14 +146,16 @@ try {
         check(state.saveQueue.runnerPromise === unrelatedSave, 'Unrelated in-flight save left alone');
     }
     initNotes({saveNote:async () => { saves++; return false; }, noteActions:{
-        share:manageNoteSharing, copyEditLink:copyNoteEditorLink, exportPdf:exportNotePdf, history:openNoteHistory
+        share:manageNoteSharing, copyEditLink:copyNoteEditorLink, exportPdf:exportNotePdf, exportMarkdown:exportNoteMarkdown, history:openNoteHistory
     }});
     initNoteHistory();
     for (const view of ['all', 'groups']) {
         state.listView = view;
         renderNotesList();
         context();
-        check($('.note-context-menu').querySelectorAll('button:enabled').length === 7, 'All seven actions in ' + view);
+        check($('.note-context-menu').querySelectorAll('button:enabled').length === 8, 'All eight actions in ' + view);
+        const labels = [...$('.note-context-menu').querySelectorAll('button')].map(button => button.textContent);
+        check(labels[labels.indexOf('Export PDF…') + 1] === 'Export Markdown…', 'Markdown directly below PDF in ' + view);
         const rect = $('.note-context-menu').getBoundingClientRect();
         check(rect.right <= innerWidth && rect.bottom <= innerHeight, 'Expanded menu fits viewport');
         check($('.note-context-menu').querySelectorAll('[role="separator"]').length === 3, 'Action groups separated');
@@ -194,6 +204,24 @@ try {
     check(prints[1].includes('Unsaved open body') && prints[1].includes('Unsaved title'), 'Open-note PDF retains draft export behavior');
     unchanged();
 
+    action('Export Markdown…');
+    await waitFor(() => downloads.length === 1);
+    check(downloads[0].filename === 'Travel.Target note.md' && await downloads[0].blob.text() === 'Saved target body\n', 'Markdown uses clicked note saved title and content');
+    unchanged();
+    const readsBeforeOpenExport = requests.length;
+    action('Export Markdown…', 'open');
+    await waitFor(() => downloads.length === 2);
+    check(downloads[1].filename === 'Unsaved title.md' && await downloads[1].blob.text() === 'Unsaved open body\n', 'Open-note Markdown exports unsaved title and content');
+    check(requests.length === readsBeforeOpenExport, 'Open-note Markdown needs no server request');
+    unchanged();
+    state.isHtmlMode = true;
+    state.htmlModeRawHtml = '<h2>Unsaved HTML draft</h2>';
+    action('Export Markdown…', 'open');
+    await waitFor(() => downloads.length === 3);
+    check(await downloads[2].blob.text() === '## Unsaved HTML draft\n', 'Context export includes unsaved HTML mode content');
+    state.isHtmlMode = false;
+    unchanged();
+
     action('Version history…');
     await waitFor(() => !$('#noteHistoryRestore').disabled);
     check($('#noteHistoryTitle').textContent.includes('Travel.Target note') && $('#noteHistoryPreviewTitle').textContent === snapshot.title, 'History identifies target and previews its version');
@@ -221,6 +249,11 @@ try {
     action('Export PDF…');
     await waitFor(() => alerts.length > beforeAlerts);
     check(prints.length === 2, 'Read failure reports error without exporting another note');
+    unchanged();
+    const beforeMarkdownAlerts = alerts.length;
+    action('Export Markdown…');
+    await waitFor(() => alerts.length > beforeMarkdownAlerts);
+    check(downloads.length === 3, 'Markdown read failure reports error without downloading another note');
     unchanged();
     failRead = false;
     clearTimeout(timer);
@@ -261,6 +294,9 @@ try {
 } catch (error) {
     $('#result').textContent = error.stack;
 } finally {
+    URL.createObjectURL = originalCreateUrl;
+    HTMLAnchorElement.prototype.click = originalAnchorClick;
+    setTimeout(() => { URL.revokeObjectURL = originalRevokeUrl; }, 1100);
     clearTimeout(state.autoSaveTimer);
     state.saveQueue.runnerPromise = null;
     if (stored === null) localStorage.removeItem(storageKey);

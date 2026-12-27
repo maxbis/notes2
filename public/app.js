@@ -11,8 +11,9 @@ import { saveNote, saveBeforeUnload, trackChanges } from './js/save.js';
 import { loadNotes, renderNotesList, filterNotes, refreshNotesView, selectNote, createNewNote, deleteNote, refreshCurrentNote, initNotes, checkFreshness, setupStaleBannerHandlers, startFreshnessInterval, stopFreshnessInterval, openLastModifiedNote, setupListViewTabs, togglePinnedForCurrentNote } from './js/notes.js';
 import { showModal, showLinkDialog, showConflictDialog, showPasteChoiceDialog } from './js/modals.js';
 import { initNoteStatus, updateUnsavedIndicator } from './js/indicators.js';
-import { manageNoteSharing, copyNoteEditorLink, exportNotePdf } from './js/note-actions.js';
+import { manageNoteSharing, copyNoteEditorLink, exportNotePdf, exportNoteMarkdown } from './js/note-actions.js';
 import { initMarkdownImport, setupMarkdownImport } from './js/markdown-import.js';
+import { exportNoteToMarkdown } from './js/markdown-export.js';
 import { initTagInput } from './js/tags.js';
 import { renderInspector, watchInspectorVisibility, renderSaveStatus } from './js/inspector.js';
 import { setupTodoInteractions } from './js/todos.js';
@@ -226,6 +227,13 @@ function setupEventListeners() {
             await exportNotePdf();
         });
     });
+
+    ['exportMarkdownBtn', 'exportMarkdownBtnInspector', 'exportMarkdownBtnMobile'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('click', (event) => {
+            event.currentTarget.closest('details')?.removeAttribute('open');
+            exportNoteToMarkdown();
+        });
+    });
     
     // Setup formatting toolbar
     setupFormattingToolbar();
@@ -363,6 +371,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             share: manageNoteSharing,
             copyEditLink: copyNoteEditorLink,
             exportPdf: exportNotePdf,
+            exportMarkdown: exportNoteMarkdown,
             history: openNoteHistory
         }
     });

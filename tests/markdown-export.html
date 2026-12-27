@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Markdown export checks</title>
+<input id="noteTitle" value="Unsaved title">
+<div id="noteContent" contenteditable="true"></div>
+<textarea id="noteContentHtml" hidden></textarea>
+<pre id="results"></pre>
+<script type="module">
+import { convertHtmlToMarkdown as convert, markdownFilename, exportNoteToMarkdown } from '../public/js/markdown-export.js';
+import state from '../public/js/state.js';
+
+const results = document.querySelector('#results');
+function check(condition, message) {
+    results.textContent += (condition ? 'PASS ' : 'FAIL ') + message + '\n';
+    if (!condition) throw new Error(message);
+}
+check(convert('<h2>Section</h2><p>A <b>bold</b> and <i>italic</i> note.</p>') ===
+    '## Section\n\nA **bold** and *italic* note.\n', 'Headings, paragraphs, and emphasis');
+check(convert('<p>*literal* [text] #tag</p>').includes('\\*literal\\* \\[text\\]'), 'Literal Markdown escaped');
+check(convert('<ul><li>Parent<ul><li>Child</li></ul></li><li>Next</li></ul>') ===
+    '- Parent\n  \n  - Child\n- Next\n', 'Nested list indentation');
+check(convert('<ol start="3"><li>Third</li><li>Fourth</li></ol>') === '3. Third\n4. Fourth\n', 'Ordered list start');
+check(convert('<ul class="todo-list"><li>Open<span class="todo-checkbox">control</span></li><li data-todo-completed-at="2026-01-01">Done</li></ul>') ===
+    '- [ ] Open\n- [x] Done\n', 'Task state preserved and controls omitted');
+check(convert('<blockquote><p>Quoted</p></blockquote><hr>') === '> Quoted\n\n---\n', 'Quotes and separators');
+const code = '  const a = `value`;\n\nconsole.log(a);';
+check(convert('<pre><code class="language-js">' + code + '</code></pre>') ===
+    '```js\n' + code + '\n```\n', 'Code whitespace and language preserved');
+check(convert('<pre>```\ncode</pre>').startsWith('````\n'), 'Code fences adapt to literal backticks');
+check(convert('<p><code>a`b</code></p>') === '``a`b``\n', 'Inline code backticks');
+check(convert('<table><tr><th>A</th><th>B</th></tr><tr><td>x|y</td><td>z</td></tr></table>') ===
+    '| A | B |\n| --- | --- |\n| x\\|y | z |\n', 'Table header and escaped pipes');
+check(convert('<p><a href="/note">Link</a><img src="/image.png" alt="Image"></p>').includes(
+    '[Link](<' + location.origin + '/note>)![Image](<' + location.origin + '/image.png>)'), 'Links and images resolve relative URLs');
+check(convert('<script>alert(1)<\/script><p>Safe</p><style>body{}</style>') === 'Safe\n', 'Script and style omitted');
+check(markdownFilename(' My: note / draft? ') === 'My- note - draft-.md', 'Title used as safe filename');
+check(markdownFilename('...') === 'Untitled Note.md', 'Blank filename fallback');
+
+// Capture the real download path, including the Blob, without downloading a file.
+let downloaded;
+let blob;
+const originalCreate = URL.createObjectURL;
+const originalRevoke = URL.revokeObjectURL;
+const originalClick = HTMLAnchorElement.prototype.click;
+const originalAlert = window.alert;
+URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
+URL.revokeObjectURL = () => {};
+HTMLAnchorElement.prototype.click = function () { downloaded = this.download; };
+try {
+    state.currentNote = { title: 'Saved title', content: '<p>Saved body</p>' };
+    state.hasUnsavedChanges = true;
+    document.querySelector('#noteContent').innerHTML = '<p>Unsaved <strong>body</strong></p>';
+    exportNoteToMarkdown();
+    check(downloaded === 'Unsaved title.md' && await blob.text() === 'Unsaved **body**\n', 'Download includes unsaved title and rich text');
+    check(state.hasUnsavedChanges && state.currentNote.content === '<p>Saved body</p>', 'Export leaves save state untouched');
+    state.isHtmlMode = true;
+    state.htmlModeRawHtml = '<h1>Unsaved HTML</h1>';
+    exportNoteToMarkdown();
+    check(await blob.text() === '# Unsaved HTML\n', 'HTML mode exports current canonical content');
+    state.isHtmlMode = false;
+    document.querySelector('#noteContent').innerHTML = '<p><br></p>';
+    let alerted = false;
+    window.alert = () => { alerted = true; };
+    blob = null;
+    exportNoteToMarkdown();
+    check(alerted && !blob, 'Empty editor does not download');
+} finally {
+    URL.createObjectURL = originalCreate;
+    HTMLAnchorElement.prototype.click = originalClick;
+    window.alert = originalAlert;
+    setTimeout(() => { URL.revokeObjectURL = originalRevoke; }, 1100);
+}
+</script>

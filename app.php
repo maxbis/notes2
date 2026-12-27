@@ -329,6 +329,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                 <button class="btn-secondary wp-button wp-button--secondary" id="shareLinkBtn" type="button" title="Manage public access" aria-label="Manage public access">Sharing</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" id="editLinkBtn" type="button" title="Copy editable link" aria-label="Copy editable link">Link</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" id="exportPdfBtn" type="button" title="Export to PDF" aria-label="Export to PDF">PDF</button>
+                                <button class="btn-secondary wp-button wp-button--secondary" id="exportMarkdownBtn" type="button" title="Export Markdown" aria-label="Export Markdown">MD</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" data-note-history type="button">History</button>
                                 <button class="btn-danger wp-button wp-button--danger-subtle deleteBtn" type="button" title="Delete this note" aria-label="Delete this note">Delete</button>
                             </div>
@@ -339,6 +340,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                     <button class="overflow-menu-item wp-menu__item" id="pinNoteBtnMobile" type="button">Pin</button>
                                     <button class="overflow-menu-item wp-menu__item" id="shareLinkBtnMobile" type="button">Sharing…</button>
                                     <button class="overflow-menu-item wp-menu__item" id="editLinkBtnMobile" type="button" title="Copy editable link" aria-label="Copy editable link">Link</button>
+                                    <button class="overflow-menu-item wp-menu__item" id="exportMarkdownBtnMobile" type="button">Export Markdown</button>
                                     <hr class="overflow-menu-sep wp-menu__separator">
                                     <button class="overflow-menu-item wp-menu__item wp-menu__item--danger danger deleteBtn" type="button">Delete</button>
                                 </div>
@@ -408,6 +410,15 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                             <path d="M8 18h5"></path>
                                         </svg>
                                         <span class="inspector-action-label">Export PDF</span>
+                                    </button>
+                                    <button class="inspector-action-btn" id="exportMarkdownBtnInspector" type="button">
+                                        <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"></path>
+                                            <path d="M14 2v6h6"></path>
+                                            <path d="M8 15h8"></path>
+                                            <path d="M8 18h5"></path>
+                                        </svg>
+                                        <span class="inspector-action-label">Export Markdown</span>
                                     </button>
                                     <button class="inspector-action-btn" data-note-history type="button">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

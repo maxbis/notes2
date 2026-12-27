@@ -9,6 +9,7 @@ import { setDefaultPublished, updateNoteSharing } from './api.js';
 import { getNoteForAction, renderNotesList } from './notes.js';
 import { renderInspector } from './inspector.js';
 import { exportNoteToPdf } from './pdf-export.js';
+import { exportNoteToMarkdown } from './markdown-export.js';
 
 async function saveNoteForLink(dialogTitle, emptyDraftMessage) {
     const hashId = state.currentNote?.hash_id ?? null;
@@ -111,4 +112,11 @@ export async function exportNotePdf(hashId = null) {
     if (!hashId || state.currentNote?.hash_id === hashId) return exportNoteToPdf();
     const note = await getNoteForAction(hashId);
     if (note) return exportNoteToPdf(note);
+}
+
+export async function exportNoteMarkdown(hashId = null) {
+    // Export the open editor's current contents, including unsaved edits.
+    if (!hashId || state.currentNote?.hash_id === hashId) return exportNoteToMarkdown();
+    const note = await getNoteForAction(hashId);
+    if (note) return exportNoteToMarkdown(note);
 }

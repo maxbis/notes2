@@ -11,7 +11,7 @@ function findNote(id) {
         || state.notes.find(note => note.hash_id === id);
 }
 
-export function initNoteMoves(rename, { deleteNote, togglePin, share, copyEditLink, exportPdf, history } = {}) {
+export function initNoteMoves(rename, { deleteNote, togglePin, share, copyEditLink, exportPdf, exportMarkdown, history } = {}) {
     const list = document.getElementById('notesList');
     if (!list) return;
     const toast = document.createElement('div');
@@ -88,6 +88,7 @@ export function initNoteMoves(rename, { deleteNote, togglePin, share, copyEditLi
             { label: 'Link', title: 'Copy editable link', action: run(copyEditLink), disabled: !copyEditLink },
             { separator: true },
             { label: 'Export PDF…', action: run(exportPdf), disabled: !exportPdf },
+            { label: 'Export Markdown…', action: run(exportMarkdown), disabled: !exportMarkdown },
             { label: 'Version history…', action: run(history), disabled: !history },
             { separator: true },
             { label: 'Delete…', action: run(deleteNote), disabled: !deleteNote }

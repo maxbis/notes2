@@ -67,7 +67,7 @@ Document how note titles encode a three-level name with `.` separators, how the 
    - Drag-and-drop works in Groups view on a fine pointer. The **•••** menu works on every layout.
    - On desktop, right-click a note in Groups or All notes view and choose **Move to…** to open the same searchable folder picker. It includes subgroups and `Other`, disables the current destination, and supports the same Undo action.
    - Note and folder context menus share styling and keyboard navigation. Escape, an outside click, scrolling, or resizing dismisses the menu.
-   - The note context menu also offers **Pin / Unpin**, **Sharing…**, **Link**, **Export PDF…**, **Version history…**, and **Delete…**. Each action targets the clicked note without selecting it. The existing inspector Actions section stays available.
+   - The note context menu also offers **Pin / Unpin**, **Sharing…**, **Link**, **Export PDF…**, **Export Markdown…**, **Version history…**, and **Delete…**. Each action targets the clicked note without selecting it. Markdown appears directly below PDF; both exports include unsaved edits for the open note and use saved content for other notes. The existing inspector Actions section stays available.
    - `movedTitle()` keeps the current display title and replaces the group path.
    - Moving to `Other` stores the plain display title when that title contains no `.`.
    - When the destination is a top-level group and the display title still contains `.`, the rewritten title uses `..` so the dots stay in the title. Moving `ROC.React.Lesson 1.2` to `Travel` stores `Travel..Lesson 1.2`.
