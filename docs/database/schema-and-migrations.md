@@ -17,6 +17,7 @@ A fresh install needs an empty MariaDB database. An upgrade uses the selected da
 
 - `notes` stores note content, timestamps, optimistic-lock versions, pin state, previews, and sharing state. `hash_id` is unique. Non-null public tokens are unique. New notes start private.
 - `note_tags` stores one row per note and tag. Its foreign key cascades deletes from `notes`.
+- `note_versions` stores bounded snapshots of note titles, HTML content and JSON tags, with source versions and save/checkpoint timestamps. Its foreign key cascades note deletions. The `(note_id, created_at, id)` index supports newest-first history. See [note history](../js/note-history.md) for configuration and restoration.
 - `settings` stores application settings, including the `public_default_hash_id` selection.
 - `idx_notes_list` supports pinned-first pagination ordered by latest update and ID.
 

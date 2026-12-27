@@ -60,6 +60,7 @@ function transaction_test_state(mysqli $db): array
     return [
         $db->query('SELECT * FROM notes ORDER BY id')->fetch_all(MYSQLI_ASSOC),
         $db->query('SELECT * FROM note_tags ORDER BY note_id, tag')->fetch_all(MYSQLI_ASSOC),
+        $db->query('SELECT * FROM note_versions ORDER BY id')->fetch_all(MYSQLI_ASSOC),
     ];
 }
 
@@ -109,6 +110,7 @@ if (($argv[1] ?? '') === 'worker') {
         'default' => save_public_default($worker, $data['hash_id']),
         'disable' => change_note_sharing($worker, $data['hash_id'], 'disable'),
         'put' => transaction_test_put($worker, $data),
+        'restore' => notes_history_restore($worker, $data),
     };
     fwrite(STDOUT, json_encode($result, JSON_THROW_ON_ERROR));
     exit;
@@ -133,7 +135,7 @@ try {
     $hashId = str_repeat('a', 22);
     $draft = ['hash_id' => $hashId, 'title' => 'Draft', 'content' => '<p>Draft</p>', 'tags' => ['a-tag', 'reject-me']];
     transaction_test_rejected_tag(fn() => create_note($db, $draft));
-    verify_transaction(transaction_test_state($observer) === [[], []], 'failed creation rolls back the note and earlier tags');
+    verify_transaction(transaction_test_state($observer) === [[], [], []], 'failed creation rolls back the note and earlier tags');
 
     // Both notes occupy the same empty index gap. An open write on one must
     // not block the other from inserting its first tag.
@@ -238,6 +240,17 @@ try {
             && load_note_tags_for_note_id($observer, (int) $backup['id']) === ['intervening-tag'],
         'concurrent forced save backs up the overwritten content and tags, with room for the title suffix'
     );
+
+    $history = $observer->query('SELECT id FROM note_versions WHERE note_id = ' . (int) $created['id'])->fetch_all(MYSQLI_ASSOC);
+    verify_transaction(count($history) === 1, 'serialized concurrent saves keep only one checkpoint within the hour');
+    $db->begin_transaction();
+    $db->query("UPDATE notes SET version = 6, content = '<p>Newer than restore</p>' WHERE hash_id = '$hashId'");
+    [$status] = transaction_test_overlap($db, $database, 'restore', [
+        'hash_id' => $hashId, 'version_id' => (int) $history[0]['id'], 'expected_version' => 5,
+    ]);
+    verify_transaction($status === 409
+        && (int) $observer->query('SELECT COUNT(*) FROM note_versions WHERE note_id = ' . (int) $created['id'])->fetch_row()[0] === 1,
+        'restore waits for an in-flight edit and rejects its stale version without creating a checkpoint');
 } finally {
     $db->rollback();
     $db->query("DROP DATABASE `$database`");

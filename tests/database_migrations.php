@@ -68,8 +68,11 @@ try {
         "INSERT INTO notes (hash_id, title, content) VALUES ('FIRST', 'Duplicate', '')"
     ), 1062), 'Fresh schema enforces unique note IDs');
     $db->query("INSERT INTO note_tags VALUES (1, 'work')");
+    $db->query("INSERT INTO note_versions (note_id, title, content, tags, source_version, note_updated_at)
+        VALUES (1, 'First', '<p>First</p>', '[\"work\"]', 1, CURRENT_TIMESTAMP)");
     $db->query('DELETE FROM notes WHERE id = 1');
     verify_migration($db->query('SELECT * FROM note_tags')->num_rows === 0, 'Fresh schema cascades tag deletion');
+    verify_migration($db->query('SELECT * FROM note_versions')->num_rows === 0, 'Fresh schema cascades history deletion');
     verify_migration($db->query("SHOW INDEX FROM notes WHERE Key_name = 'idx_notes_list'")->num_rows === 3,
         'Fresh schema supplies the paginated list index');
 
@@ -153,6 +156,8 @@ try {
     verify_migration($db->query('SELECT is_published, public_token FROM notes')->fetch_row() === [1, 'old-link']
         && get_setting($db, NOTES_PENDING_SHARING_MIGRATION) === null,
         'Interrupted preserve mode resumes and clears its pending marker');
+    verify_migration($db->query('SELECT COUNT(*) FROM note_versions')->fetch_row() === [0],
+        'Existing databases gain an empty history table without inventing older versions');
 } finally {
     foreach ($databases as $name) {
         $db->query("DROP DATABASE `$name`");

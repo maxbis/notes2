@@ -398,6 +398,20 @@ function handle_available_tags(mysqli $conn): void {
 }
 
 function handle_get(mysqli $conn): void {
+    if (($_GET['view'] ?? '') === 'history') {
+        require_once __DIR__ . '/../note_history.php';
+        $hashId = $_GET['hash_id'] ?? null;
+        $versionId = isset($_GET['version_id'])
+            ? filter_var($_GET['version_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : null;
+        if (!is_string($hashId) || trim($hashId) === '' || $versionId === false) {
+            notes_send_json(['error' => 'Invalid history request'], 400);
+            return;
+        }
+        [$status, $response] = notes_history_read($conn, $hashId, $versionId);
+        header('Cache-Control: no-store');
+        notes_send_json($response, $status);
+        return;
+    }
     if (isset($_GET['id'])) {
         // Get single note by hash_id
         $hash_id = $_GET['id'];
@@ -441,6 +455,6 @@ function handle_get(mysqli $conn): void {
         if (!isset($_GET['view'])) {
             __notes_json_error(410, 'Full note list retired. Use ?view=list for summaries or ?id=... for one note.');
         }
-        __notes_json_error(400, 'Unknown view. Use list, groups, tags or todos.');
+        __notes_json_error(400, 'Unknown view. Use list, groups, tags, todos or history.');
     }
 }

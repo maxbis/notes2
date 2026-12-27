@@ -3,11 +3,15 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit;
 require_once __DIR__ . '/../api/handlers/put.php';
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-$db = new mysqli('127.0.0.1', getenv('NOTES_TEST_USER') ?: 'root',
-    getenv('NOTES_TEST_PASSWORD') ?: '', getenv('NOTES_TEST_DB') ?: 'notes');
+$db = new mysqli(getenv('NOTES_TEST_SOCKET') ? 'localhost' : '127.0.0.1', getenv('NOTES_TEST_USER') ?: 'root',
+    getenv('NOTES_TEST_PASSWORD') ?: '', getenv('NOTES_TEST_DB') ?: 'notes', 0, getenv('NOTES_TEST_SOCKET') ?: null);
 $db->set_charset('utf8mb4');
 $db->query("CREATE TEMPORARY TABLE fixture_moves LIKE notes");
 $db->query("CREATE TEMPORARY TABLE notes LIKE fixture_moves");
+$db->query('CREATE TEMPORARY TABLE fixture_move_versions LIKE note_versions');
+$db->query('CREATE TEMPORARY TABLE note_versions LIKE fixture_move_versions');
+$db->query('CREATE TEMPORARY TABLE fixture_move_tags LIKE note_tags');
+$db->query('CREATE TEMPORARY TABLE note_tags LIKE fixture_move_tags');
 $db->query("INSERT INTO notes (hash_id, title, content, is_pinned, is_published, public_token)
     VALUES ('test1', 'ROC.React.Lesson', 'Keep this', 1, 1, 'keep-token')");
 function verifyMove(bool $ok): void {

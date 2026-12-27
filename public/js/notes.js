@@ -656,6 +656,16 @@ function displayLoadedNote(note, highlightTerm) {
     return true;
 }
 
+export function applyHistoryRestore(note, hashId) {
+    if (state.currentNote?.hash_id !== hashId || state.hasUnsavedChanges) return false;
+    const applied = displayLoadedNote(note);
+    if (applied) {
+        void refreshAvailableTags();
+        refreshNotesView();
+    }
+    return applied;
+}
+
 export async function selectNote(hashId, { highlightTerm = '' } = {}) {
     const targetHashId = String(hashId || '');
     if (!targetHashId) return;

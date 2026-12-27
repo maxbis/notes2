@@ -26,6 +26,20 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+CREATE TABLE IF NOT EXISTS note_versions (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    note_id INT NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    content TEXT NOT NULL,
+    tags JSON NOT NULL,
+    source_version INT UNSIGNED NOT NULL,
+    note_updated_at TIMESTAMP NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_note_versions_latest (note_id, created_at, id),
+    CONSTRAINT fk_note_versions_note_id FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS note_tags (
     note_id INT NOT NULL,
     tag VARCHAR(64) NOT NULL,

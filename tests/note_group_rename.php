@@ -3,11 +3,15 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit;
 require_once __DIR__ . '/../api/handlers/put.php';
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
-$db = new mysqli('127.0.0.1', getenv('NOTES_TEST_USER') ?: 'root',
-    getenv('NOTES_TEST_PASSWORD') ?: '', getenv('NOTES_TEST_DB') ?: 'notes');
+$db = new mysqli(getenv('NOTES_TEST_SOCKET') ? 'localhost' : '127.0.0.1', getenv('NOTES_TEST_USER') ?: 'root',
+    getenv('NOTES_TEST_PASSWORD') ?: '', getenv('NOTES_TEST_DB') ?: 'notes', 0, getenv('NOTES_TEST_SOCKET') ?: null);
 $db->set_charset('utf8mb4');
 $db->query('CREATE TEMPORARY TABLE fixture_rename LIKE notes');
 $db->query('CREATE TEMPORARY TABLE notes LIKE fixture_rename');
+$db->query('CREATE TEMPORARY TABLE fixture_rename_versions LIKE note_versions');
+$db->query('CREATE TEMPORARY TABLE note_versions LIKE fixture_rename_versions');
+$db->query('CREATE TEMPORARY TABLE fixture_rename_tags LIKE note_tags');
+$db->query('CREATE TEMPORARY TABLE note_tags LIKE fixture_rename_tags');
 
 function verifyRename(bool $ok): void {
     if (!$ok) throw new RuntimeException('Unexpected group rename result');

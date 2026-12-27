@@ -54,6 +54,16 @@ export function getNoteVersion(id) {
     return request({ query: { id, fields: 'version,updated_at' } });
 }
 
+export function getNoteHistory(hashId, versionId, signal) {
+    const query = { view: 'history', hash_id: hashId };
+    if (versionId != null) query.version_id = versionId;
+    return request({ query, signal });
+}
+
+export function restoreNoteVersion(hashId, versionId, expectedVersion) {
+    return updateNote({ restore_version: { hash_id: hashId, version_id: versionId, expected_version: expectedVersion } });
+}
+
 export function getTags(signal) {
     return request({ query: { view: 'tags' }, signal });
 }

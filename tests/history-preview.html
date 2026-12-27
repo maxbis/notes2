@@ -1,0 +1,44 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>History preview checks</title>
+<pre id="results"></pre>
+<script type="module">
+import { buildHistoryPreviewDocument } from '../public/js/history-preview.js';
+
+const results = document.querySelector('#results');
+function check(ok, message) {
+    results.textContent += `${ok ? 'PASS' : 'FAIL'} ${message}\n`;
+    if (!ok) throw new Error(message);
+}
+const content = `<ul class="todo-list">
+    <li class="todo-item" data-todo-id="open">Open task<br><span class="todo-checkbox"></span></li>
+    </ul><h2>20 november 2026</h2><ul class="todo-list">
+    <li class="todo-item" data-todo-id="done" data-todo-completed-at="2026-11-20T10:00:00Z" data-todo-completed-label="completed @ 20 November ’26">Completed task<br><span class="todo-checkbox"></span></li>
+    </ul><ul><li>Ordinary bullet</li></ul>`;
+const frame = document.createElement('iframe');
+frame.width = 800;
+frame.height = 600;
+// Test inspection only: production keeps sandbox="" and its opaque origin.
+frame.setAttribute('sandbox', 'allow-same-origin');
+const loaded = new Promise(resolve => frame.onload = resolve);
+const html = buildHistoryPreviewDocument(content);
+frame.srcdoc = html;
+document.body.append(frame);
+await loaded;
+const doc = frame.contentDocument;
+const style = (selector, pseudo) => frame.contentWindow.getComputedStyle(doc.querySelector(selector), pseudo);
+check(style('ul.todo-list').listStyleType === 'none', 'Todos have no ordinary bullet markers');
+check(style('.todo-checkbox').position === 'absolute' && Math.abs(parseFloat(style('.todo-checkbox').width) - 16.8) < 0.1, 'Checkboxes use the editor layout and size');
+check(style('[data-todo-id="done"] .todo-checkbox').backgroundColor !== style('[data-todo-id="open"] .todo-checkbox').backgroundColor,
+    'Completed and open checkboxes are visually distinct');
+check(style('[data-todo-id="done"] .todo-checkbox', '::before').transform !== 'none', 'Completed checkbox renders its checkmark');
+check(style('[data-todo-id="done"]', '::after').content.includes('completed @ 20 November'), 'Completion date label is visible');
+check(style('[data-todo-id="done"]').color !== style('[data-todo-id="open"]').color, 'Completed text uses the muted color');
+check(style('.todo-item > br').display === 'none', 'Trailing todo line breaks do not add blank lines');
+check(style('h2').fontSize === '21.6px' && style('h2').color === 'rgb(21, 56, 88)', 'Headings use the note styles');
+check(style('ul:not(.todo-list)').listStyleType === 'disc', 'Ordinary lists keep their bullet markers');
+check(style('.todo-checkbox').pointerEvents === 'none' && !doc.querySelector('[contenteditable="true"], script'), 'Preview remains read-only');
+check(doc.querySelector('[data-todo-id="done"]').dataset.todoCompletedAt === '2026-11-20T10:00:00Z', 'Original completion metadata is preserved');
+check(html.includes("default-src 'none'") && !html.includes('allow-scripts'), 'Content security policy still blocks scripts and remote content');
+results.textContent += 'DONE\n';
+</script>

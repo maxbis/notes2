@@ -29,6 +29,7 @@ if (!function_exists('normalize_note_pinned')) {
 require_once __DIR__ . '/../note_preview.php';
 require_once __DIR__ . '/../note_transaction.php';
 require_once __DIR__ . '/../note_groups.php';
+require_once __DIR__ . '/../note_history.php';
 
 function handle_put(mysqli $conn): void {
     // Update existing note or settings (e.g. public_default_hash_id)
@@ -88,6 +89,11 @@ function handle_put(mysqli $conn): void {
         return;
     }
     try {
+        if (isset($data['restore_version'])) {
+            [$status, $response] = notes_history_restore($conn, $data['restore_version']);
+            notes_send_json($response, $status);
+            return;
+        }
         if (isset($data['move_note'])) {
             [$status, $response] = move_note($conn, $data['move_note']);
             notes_send_json($response, $status);
@@ -115,6 +121,12 @@ function move_note(mysqli $conn, mixed $move): array {
     }
 
     return notes_write_transaction($conn, function () use ($conn, $id, $version, $title): array {
+        $before = fetch_assoc_from_stmt(notes_history_query($conn,
+            'SELECT * FROM notes WHERE hash_id = ? FOR UPDATE', 's', [$id]));
+        if (!$before || (int) $before['version'] !== $version) {
+            return [409, ['error' => 'This note changed or was deleted. Refresh before moving it.']];
+        }
+        if ($before['title'] !== $title) notes_history_checkpoint($conn, $before);
         $stmt = $conn->prepare('UPDATE notes SET title = ?, version = version + 1
             WHERE hash_id = ? AND version = ?');
         if (!$stmt || !$stmt->bind_param('ssi', $title, $id, $version) || !$stmt->execute()) {
@@ -223,6 +235,7 @@ function update_note_content(mysqli $conn, array $data): void {
         }
 
         $noteId = (int) $serverNote['id'];
+        notes_history_capture_changes($conn, $serverNote, $title, $content, $tags);
         if ($forceOverwrite && $expectedVersion !== null && $serverVersion > $expectedVersion) {
             copy_overwritten_note($conn, $serverNote);
         }

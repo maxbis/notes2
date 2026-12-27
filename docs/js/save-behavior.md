@@ -36,6 +36,7 @@ Describe how note saves work during normal editing, context switches, and page e
    - `state.js` coalesces queue flags and applies acknowledgements; `save.js` owns promise execution, timers, API calls and rendering.
    - Each save reads the latest draft. If the edit revision changes during a request, the response updates the saved baseline and the editor checks the newer draft against it.
    - Selecting another note or starting a new one waits for pending edits to save. A failed save or remaining changes keep the current note open.
+   - Before changing stored title, content or tags, the server preserves an eligible [history checkpoint](note-history.md) within the same transaction. The default interval is one hour with at most five checkpoints per note, configured in `config.php`.
 
 3. Switching away from the tab flushes dirty work through the normal save queue.
    - When `document.hidden` becomes `true`, the app clears the debounce timer.

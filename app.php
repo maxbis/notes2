@@ -330,6 +330,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                 <button class="btn-secondary wp-button wp-button--secondary" id="shareLinkBtn" type="button" title="Manage public access" aria-label="Manage public access">Sharing</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" id="editLinkBtn" type="button" title="Copy editable link" aria-label="Copy editable link">Edit link</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" id="exportPdfBtn" type="button" title="Export to PDF" aria-label="Export to PDF">PDF</button>
+                                <button class="btn-secondary wp-button wp-button--secondary" data-note-history type="button">History</button>
                                 <button class="btn-danger wp-button wp-button--danger-subtle deleteBtn" type="button" title="Delete this note" aria-label="Delete this note">Delete</button>
                             </div>
 
@@ -409,6 +410,14 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                         </svg>
                                         <span class="inspector-action-label">Export PDF</span>
                                     </button>
+                                    <button class="inspector-action-btn" data-note-history type="button">
+                                        <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                            <path d="M3 11a9 9 0 1 1 2.6 7"></path>
+                                            <path d="M3 4v7h7"></path>
+                                            <path d="M12 7v5l3 2"></path>
+                                        </svg>
+                                        <span class="inspector-action-label">Version history</span>
+                                    </button>
                                     <button class="inspector-action-btn inspector-action-danger deleteBtn" type="button">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                             <path d="M3 6h18"></path>
@@ -442,6 +451,29 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
             </main>
         </div>
     </div>
+
+    <dialog id="noteHistoryDialog" class="note-history-dialog" aria-labelledby="noteHistoryTitle">
+        <div class="modal-header wp-dialog__header">
+            <h2 class="modal-title" id="noteHistoryTitle">Version history</h2>
+            <button type="button" class="wp-icon-button" id="noteHistoryClose" aria-label="Close version history">&times;</button>
+        </div>
+        <p id="noteHistoryStatus" class="note-history-status" role="status" aria-live="polite"></p>
+        <div class="note-history-layout">
+            <nav id="noteHistoryList" class="note-history-list" aria-label="Saved versions"></nav>
+            <section class="note-history-detail" aria-label="Version preview">
+                <h3 id="noteHistoryPreviewTitle"></h3>
+                <p id="noteHistoryTags"></p>
+                <iframe id="noteHistoryPreview" title="Read-only saved note" sandbox="" referrerpolicy="no-referrer"></iframe>
+            </section>
+        </div>
+        <div class="note-history-footer">
+            <p id="noteHistoryConfirmation" hidden>Restore this version? Your current note will be kept in history. The oldest entry may be removed to stay within the limit.</p>
+            <div class="note-history-actions">
+                <button type="button" class="btn-secondary wp-button wp-button--secondary" id="noteHistoryCancel" hidden>Cancel restore</button>
+                <button type="button" class="btn-primary wp-button wp-button--primary" id="noteHistoryRestore" disabled>Restore this version</button>
+            </div>
+        </div>
+    </dialog>
 
     <div id="modalOverlay" class="modal-overlay wp-dialog-backdrop" aria-hidden="true">
         <div class="modal-dialog wp-dialog wp-dialog--compact" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">

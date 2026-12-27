@@ -18,6 +18,7 @@ import { getCurrentTags, initTagInput } from './js/tags.js';
 import { renderInspector, watchInspectorVisibility, renderSaveStatus } from './js/inspector.js';
 import { setupTodoInteractions } from './js/todos.js';
 import { initGlobalSearch } from './js/global-search.js';
+import { initNoteHistory } from './js/note-history.js';
 
 // Make selectNote available globally for onclick handlers in rendered HTML
 window.selectNote = selectNote;
@@ -219,6 +220,7 @@ async function copyEditorLinkForCurrentNote() {
 }
 
 function setupEventListeners() {
+    initNoteHistory();
     setupOverflowMenuDismissal();
     document.getElementById('newNoteBtn').addEventListener('click', createNewNote);
     const openLastModifiedBtn = document.getElementById('openLastModifiedBtn');

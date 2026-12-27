@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+require_once __DIR__ . '/note_history.php';
+
 function notes_group_length(string $value): int
 {
     return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
@@ -120,7 +122,7 @@ function rename_note_group(mysqli $conn, mixed $rename): array
     }
 
     return notes_write_transaction($conn, function () use ($conn, $path, $name, $confirmMerge): array {
-        $result = $conn->query('SELECT hash_id, title, version FROM notes FOR UPDATE');
+        $result = $conn->query('SELECT id, hash_id, title, version FROM notes ORDER BY id FOR UPDATE');
         if (!$result) {
             throw new NotesNoteStorageException('select notes for group rename');
         }
@@ -186,6 +188,8 @@ function rename_note_group(mysqli $conn, mixed $rename): array
 
             $hashId = (string) $row['hash_id'];
             $version = (int) $row['version'];
+            $before = fetch_assoc_from_stmt(notes_history_query($conn, 'SELECT * FROM notes WHERE id = ?', 'i', [(int) $row['id']]));
+            notes_history_checkpoint($conn, $before);
             if (!$stmt->bind_param('ssi', $nextTitle, $hashId, $version) || !$stmt->execute()) {
                 throw new NotesNoteStorageException('update renamed note');
             }

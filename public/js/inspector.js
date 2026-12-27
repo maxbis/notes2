@@ -138,6 +138,9 @@ export function watchInspectorVisibility() {
 let lastHtml;
 let metrics;
 export function renderInspector(snapshot) {
+    document.querySelectorAll('[data-note-history]').forEach(button => {
+        button.disabled = !state.currentNote || Boolean(state.pendingNoteHashId);
+    });
     renderSharingStatus();
     if (!inspectorLayout.matches || document.hidden) return;
     const emptyEl = document.getElementById('noteInspectorEmpty');
