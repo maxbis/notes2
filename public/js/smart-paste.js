@@ -1,4 +1,5 @@
 import { convertMarkdownToHtml, hasMeaningfulHtmlContent, looksLikeMarkdown } from './markdown-import.js';
+import { normalizeColumnWidth } from './table-width-values.js';
 
 const ALLOWED_TAGS = new Set([
     'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
@@ -7,7 +8,7 @@ const ALLOWED_TAGS = new Set([
     'blockquote', 'hr',
     'pre', 'code',
     'details', 'summary',
-    'table', 'thead', 'tbody', 'th', 'tr', 'td',
+    'table', 'caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'th', 'tr', 'td',
     'div',
     'a'
 ]);
@@ -23,8 +24,12 @@ const ALLOWED_ATTRS_BY_TAG = {
     th: new Set(['colspan', 'rowspan']),
     tr: new Set([]),
     table: new Set([]),
+    caption: new Set([]),
+    colgroup: new Set([]),
+    col: new Set(['width']),
     thead: new Set([]),
     tbody: new Set([]),
+    tfoot: new Set([]),
     div: new Set([]),
     p: new Set([]),
     h1: new Set([]),
@@ -113,6 +118,13 @@ export function sanitizeHtmlForPaste(html) {
 
             if (tag === 'a' && name === 'href' && !isSafeHref(attr.value)) {
                 node.removeAttribute(attr.name);
+                continue;
+            }
+
+            if (tag === 'col' && name === 'width') {
+                const width = normalizeColumnWidth(attr.value);
+                if (width) node.setAttribute('width', width);
+                else node.removeAttribute('width');
                 continue;
             }
 

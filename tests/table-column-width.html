@@ -1,0 +1,201 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Table column width checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<main class="editor">
+<input id="noteTitle" value="Table test"><div id="noteMeta"></div>
+<button id="noteEditBtn">Edit</button><button id="noteViewBtn">View</button><button id="mobileNoteModeBtn">Mode</button>
+<div class="toolbar"><button id="bulletListBtn" hidden></button><button id="numberedListBtn" hidden></button>
+<button id="insertDateBtn" hidden></button><button id="insertCheckmarkBtn" hidden></button></div>
+<div id="noteContent" class="editor-content" contenteditable="true"></div>
+<textarea id="noteContentHtml" hidden></textarea>
+<div id="notePreview" class="editor-content" hidden></div>
+</main>
+<pre id="results"></pre>
+<script type="module">
+import state, { activateNote } from '../public/js/state.js';
+import { initToolbar } from '../public/js/toolbar-selection.js';
+import { setupFormattingToolbar } from '../public/js/toolbar-setup.js';
+import { initSave, trackChanges } from '../public/js/save.js';
+import { getTableColumns, setTableColumnWidth, columnWidthError } from '../public/js/table-column-width.js';
+import { sanitizeHtmlForPaste } from '../public/js/smart-paste.js';
+import { setViewMode } from '../public/js/view-mode.js';
+import { buildPrintableDocument } from '../public/js/pdf-export.js';
+
+const editor = document.querySelector('#noteContent');
+const results = document.querySelector('#results');
+const writes = [];
+let mobile = false, coarse = false;
+const originalMatchMedia = window.matchMedia.bind(window);
+window.matchMedia = query => query === '(pointer: fine)' ? { matches: !coarse }
+    : query.includes('768px') ? { matches: mobile } : originalMatchMedia(query);
+window.fetch = async (url, options) => {
+    const body = JSON.parse(options.body); writes.push(body);
+    return Response.json({ ...state.currentNote, ...body, version: state.originalVersion + 1, updated_at: new Date().toISOString() });
+};
+initSave({ refreshNotesView() {} });
+initToolbar({ trackChanges });
+setupFormattingToolbar();
+editor.addEventListener('input', trackChanges);
+function check(ok, label) {
+    results.textContent += (ok ? 'PASS ' : 'FAIL ') + label + '\n';
+    if (!ok) throw Error(label);
+}
+function fixture(html) {
+    clearTimeout(state.autoSaveTimer); clearTimeout(state.changeCheckTimer);
+    editor.innerHTML = html;
+    activateNote({ hash_id: 'table-test', title: 'Table test', content: html, tags: [], version: 1 });
+}
+function open(selector = 'th:nth-child(2)') {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 60 });
+    editor.querySelector(selector).dispatchEvent(event);
+    return event.defaultPrevented;
+}
+function item(label) { return [...document.querySelectorAll('.table-column-context-menu button')].find(button => button.textContent === label); }
+function dismiss() { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }
+function dialog() { return document.querySelector('.column-width-dialog'); }
+function setWidth(value, selector = 'th:nth-child(2)') {
+    open(selector); item('Set column width…').click();
+    dialog().querySelector('input').value = value;
+    dialog().querySelector('form').requestSubmit();
+}
+function caretInHeader() {
+    const selection = getSelection();
+    return selection.isCollapsed && selection.anchorNode && editor.querySelectorAll('th')[1]?.contains(selection.anchorNode);
+}
+async function saved(html) {
+    const count = writes.length, deadline = Date.now() + 6000;
+    while (writes.length === count || state.saveQueue.runnerPromise) {
+        if (Date.now() > deadline) throw Error('Timed out waiting for autosave');
+        await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    check(writes.at(-1).content === html && !state.hasUnsavedChanges, 'Autosave persists exact table markup and clears dirty state');
+}
+const table = '<table><caption>Caption</caption><thead><tr><th>Alpha</th><th><h2><em>Beta</em></h2></th><th>Gamma</th></tr></thead>'
+    + '<tbody><tr><td>One</td><td>Two</td><td>Three</td></tr><tr><th>Row header</th><td>Four</td><td>Five</td></tr></tbody></table>';
+const original = '<p>Before</p>' + table + '<p>After</p>';
+try {
+    fixture(original);
+    const before = editor.firstElementChild, after = editor.lastElementChild;
+    check(open('th h2 em') && !document.querySelector('.heading-context-menu'), 'Desktop header cell menu takes precedence over heading menu');
+    check(!item('Set column width…').disabled && item('Automatic width').disabled, 'Two column actions with automatic disabled initially');
+    item('Set column width…').click();
+    check(dialog().open && document.activeElement === dialog().querySelector('input'), 'Accessible width dialog opens with focused input');
+    dialog().querySelector('input').value = '30'; dialog().querySelector('form').requestSubmit();
+    const changed = editor.innerHTML;
+    check(getTableColumns(editor.querySelector('table')).join('|') === '|30%|', 'Applies percentage to the clicked whole column');
+    check(editor.querySelector('caption + colgroup') && editor.querySelector('th h2 em')?.textContent === 'Beta', 'Retains caption, cell markup, and legal column-group order');
+    check(editor.firstElementChild === before && editor.lastElementChild === after, 'Retains unrelated live editor nodes');
+    const heads = [...editor.querySelector('thead tr').cells], widths = heads.map(cell => cell.getBoundingClientRect().width);
+    const total = widths.reduce((a, b) => a + b, 0);
+    check(Math.abs(widths[1] / total - .3) < .015 && Math.abs(widths[0] - widths[2]) < 2, 'Column is 30% and automatic columns divide the rest equally');
+    check(Math.abs(editor.querySelector('tbody tr').cells[1].getBoundingClientRect().width - widths[1]) < 2, 'Body cells align with the configured header column');
+    check(caretInHeader() && !editor.querySelector('[data-note-edit-anchor], [contenteditable="false"]'), 'Leaves an editable header caret without transaction markup');
+    await saved(changed);
+    document.execCommand('undo');
+    check(editor.innerHTML === original && caretInHeader(), 'Single undo restores original table and header caret');
+    check(open('th h2 em') && item('Automatic width').disabled, 'Column menu remains usable after undo'); dismiss();
+    await saved(original);
+    document.execCommand('redo');
+    check(editor.innerHTML === changed && caretInHeader(), 'Single redo restores exact column markup and caret');
+    await saved(changed);
+    open(); item('Automatic width').click();
+    check(editor.innerHTML === original && getComputedStyle(editor.querySelector('table')).tableLayout === 'auto', 'Automatic removes last custom width and restores natural table layout');
+    await saved(original);
+    document.execCommand('undo'); check(editor.innerHTML === changed, 'Undo restores automatic-to-custom change');
+    await saved(changed);
+    document.execCommand('redo'); check(editor.innerHTML === original, 'Redo removes custom width again');
+
+    fixture(original); setWidth('20', 'thead th:first-child'); const firstChange = editor.innerHTML;
+    setWidth('30'); const secondChange = editor.innerHTML;
+    document.execCommand('undo'); check(editor.innerHTML === firstChange, 'Successive column changes have separate undo steps');
+    document.execCommand('undo'); check(editor.innerHTML === original, 'Second undo restores untouched table');
+    document.execCommand('redo'); document.execCommand('redo'); check(editor.innerHTML === secondChange, 'Redo restores both independent column changes');
+    setWidth('40', 'thead th:last-child');
+    check(dialog().open && !dialog().querySelector('[role="alert"]').hidden && editor.innerHTML === secondChange, 'Rejects custom widths totaling less than 100% when all columns would be fixed');
+    dialog().querySelector('input').value = '50'; dialog().querySelector('form').requestSubmit();
+    check(getTableColumns(editor.querySelector('table')).join('|') === '20%|30%|50%', 'Allows custom widths totaling exactly 100%');
+    open('thead th:last-child'); item('Automatic width').click();
+    check(getTableColumns(editor.querySelector('table')).join('|') === '20%|30%|', 'Automatic retains other custom column widths');
+    const unchanged = editor.innerHTML, revision = state.editRevision;
+    setWidth('30'); check(editor.innerHTML === unchanged && state.editRevision === revision, 'Choosing unchanged percentage is a no-op');
+    for (const value of ['0', '101', '-1', '0.001', '1e2', '80']) {
+        setWidth(value);
+        check(dialog().open && editor.innerHTML === unchanged && state.editRevision === revision, 'Invalid or overflowing percentage does not mutate or dirty content: ' + value);
+        dialog().querySelector('.column-width-cancel').click();
+    }
+    open(); item('Set column width…').click(); dialog().querySelector('input').value = '15'; dialog().querySelector('.column-width-cancel').click();
+    check(editor.innerHTML === unchanged && state.editRevision === revision, 'Cancel makes no editor change');
+    setWidth('33.33');
+    check(getTableColumns(editor.querySelector('table'))[1] === '33.33%', 'Supports two-decimal percentages');
+    const fractional = editor.innerHTML;
+    setViewMode(true, { remember: false, focus: false });
+    check(document.querySelector('#notePreview col[width="33.33%"]') && getComputedStyle(document.querySelector('#notePreview table')).tableLayout === 'fixed', 'Read-only preview preserves percentage columns and fixed layout');
+    const previewEvent = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    document.querySelector('#notePreview th').dispatchEvent(previewEvent);
+    check(!previewEvent.defaultPrevented && !document.querySelector('.table-column-context-menu'), 'Preview retains native context menu');
+    setViewMode(false, { remember: false, focus: false });
+    check(sanitizeHtmlForPaste(fractional) === fractional, 'Copy/paste preserves percentage columns, caption, and cell content');
+    check(buildPrintableDocument('Table', fractional).includes('<col width="33.33%">'), 'Print/export preserves column widths');
+
+    editor.focus();
+    const typingRange = document.createRange();
+    typingRange.selectNodeContents(editor.querySelectorAll('th')[1]); typingRange.collapse(false);
+    getSelection().removeAllRanges(); getSelection().addRange(typingRange);
+    document.execCommand('insertText', false, '!');
+    const precedingTyping = editor.innerHTML;
+    setWidth('35');
+    document.execCommand('undo');
+    check(editor.innerHTML === precedingTyping && caretInHeader(), 'Undo column change preserves immediately preceding typing');
+    document.execCommand('undo');
+    check(editor.innerHTML === fractional, 'Preceding typing remains separately undoable');
+
+    const badWidths = ['0%', '101%', '10px', '1e2%', '30%;color:red', '33.333%'];
+    for (const width of badWidths) {
+        const pasted = sanitizeHtmlForPaste('<table><colgroup><col width="' + width + '" style="width:1px" onclick="bad()"></colgroup><tbody><tr><th>A</th></tr></tbody></table>');
+        check(!pasted.includes('width=') && !pasted.includes('style=') && !pasted.includes('onclick='), 'Paste strips invalid widths and unsafe attributes: ' + width);
+    }
+    for (const html of [
+        '<table><tr><th colspan="2">Merged</th></tr><tr><td>A</td><td>B</td></tr></table>',
+        '<table><tr><th rowspan="2">Merged</th><th>B</th></tr><tr><td>A</td></tr></table>',
+        '<table><tr><th rowspan="0">Merged</th></tr></table>',
+        '<table><tr><th>A</th><th>B</th></tr><tr><td>A</td></tr></table>',
+        '<table><colgroup><col span="2"></colgroup><tr><th>A</th><th>B</th></tr></table>'
+    ]) {
+        fixture(html); open('th');
+        check(item('Set column width…').disabled && item('Automatic width').disabled, 'Merged cells or irregular columns disable both actions'); dismiss();
+    }
+    fixture(original.replace('<th>Alpha', '<th style="width:90%">Alpha'));
+    setWidth('30');
+    const hintedWidths = [...editor.querySelector('thead tr').cells].map(cell => cell.getBoundingClientRect().width);
+    check(Math.abs(hintedWidths[0] - hintedWidths[2]) < 2, 'Column settings override competing legacy cell width hints');
+    fixture('<details open><summary>Section</summary>' + table + '</details>');
+    const inDisclosure = editor.innerHTML;
+    setWidth('30'); document.execCommand('undo');
+    check(editor.innerHTML === inDisclosure && caretInHeader(), 'Table inside a disclosure remains intact and undoable');
+    fixture(original);
+    for (const mode of ['mobile', 'coarse', 'source', 'readonly', 'hidden']) {
+        mobile = mode === 'mobile'; coarse = mode === 'coarse'; state.isHtmlMode = mode === 'source';
+        editor.contentEditable = mode === 'readonly' ? 'false' : 'true'; editor.hidden = mode === 'hidden';
+        check(!open() && !document.querySelector('.table-column-context-menu'), 'Native menu retained in ' + mode + ' mode');
+    }
+    mobile = coarse = state.isHtmlMode = editor.hidden = false; editor.contentEditable = 'true';
+    check(!open('td') && !open('p'), 'Body cells and ordinary text retain native menu');
+    open(); const staleAction = item('Set column width…'); fixture('<p>Replacement note</p>'); staleAction.click();
+    check(!dialog() && editor.innerHTML === '<p>Replacement note</p>', 'Stale menu cannot edit a replacement note');
+    fixture(original); open(); item('Set column width…').click(); fixture('<p>Replacement note</p>');
+    dialog().querySelector('input').value = '30'; dialog().querySelector('form').requestSubmit();
+    check(editor.innerHTML === '<p>Replacement note</p>' && !dialog().querySelector('[role="alert"]').hidden, 'Stale dialog refuses to edit a replacement note');
+    dialog().querySelector('.column-width-cancel').click();
+    fixture('<table><tr><th>Only column</th></tr></table>');
+    check(Boolean(columnWidthError(editor.querySelector('table'), 0, '50%')) && !columnWidthError(editor.querySelector('table'), 0, '100%'), 'Single-column table requires 100%');
+    clearTimeout(state.autoSaveTimer); clearTimeout(state.changeCheckTimer);
+    results.textContent += 'DONE\n';
+} catch (error) {
+    clearTimeout(state.autoSaveTimer); clearTimeout(state.changeCheckTimer);
+    results.textContent += 'ERROR ' + error.stack;
+    throw error;
+}
+</script>

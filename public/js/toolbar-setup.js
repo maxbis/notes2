@@ -3,6 +3,8 @@ import { escapeHtml } from './utils.js';
 import { isHtmlMode } from './state.js';
 import { handleSmartPaste } from './smart-paste.js';
 import { toggleSectionCollapsible } from './collapsible-section.js';
+import { setupHeadingContextMenu } from './heading-context-menu.js';
+import { setupTableColumnContextMenu } from './table-column-width.js';
 import {
     clearTodoFormattingForSelection,
     normalizeTodoItems,
@@ -84,6 +86,9 @@ export function setupFormattingToolbar() {
         updateToolbarState();
         runTrackChanges();
     };
+
+    setupHeadingContextMenu(getEditorElement(), focusEditorAndSync);
+    setupTableColumnContextMenu(getEditorElement(), focusEditorAndSync);
 
     const toggleInlineFormat = (command, tagName) => {
         const editor = getEditorElement();

@@ -8,7 +8,7 @@ $ALLOWED_TAGS = [
     'blockquote', 'hr',
     'pre', 'code',
     'details', 'summary',
-    'table', 'thead', 'tbody', 'th', 'tr', 'td',
+    'table', 'caption', 'colgroup', 'col', 'thead', 'tbody', 'tfoot', 'th', 'tr', 'td',
     'div',
     'a'
 ];
@@ -21,8 +21,12 @@ $ALLOWED_ATTRS_BY_TAG = [
     'th' => ['colspan', 'rowspan', 'class'],
     'tr' => [],
     'table' => [],
+    'caption' => [],
+    'colgroup' => [],
+    'col' => ['width'],
     'thead' => [],
     'tbody' => [],
+    'tfoot' => [],
 
     // Text/blocks (default: no attrs)
     'div' => ['class'],

@@ -1,7 +1,20 @@
+import { replaceEditorBlocks } from './editor-transaction.js';
 import { isHtmlMode } from './state.js';
 
 const headings = 'h1, h2, h3, h4, h5, h6';
-const editAnchors = new WeakMap();
+
+// Replace only this heading. Replacing the complete note makes native undo
+// select unrelated content and can duplicate non-editable blocks in WebKit.
+export function setHeadingLevel(editor, heading, tag) {
+    if (!editor?.contains(heading) || !heading.matches(headings)
+        || !/^h[1-4]$/.test(tag) || isHtmlMode()
+        || heading.tagName.toLowerCase() === tag) return false;
+    const index = Array.from(editor.querySelectorAll(headings)).indexOf(heading);
+    const replacement = document.createElement(tag);
+    for (const attribute of heading.attributes) replacement.setAttribute(attribute.name, attribute.value);
+    replacement.innerHTML = heading.innerHTML;
+    return replaceEditorBlocks(editor, heading, heading, replacement.outerHTML, headings, index);
+}
 
 function noteEndContainer(editor, heading) {
     let container = heading.parentElement;
@@ -98,84 +111,5 @@ export function makeSectionCollapsible(editor) {
 }
 
 function replaceEditorDraft(editor, draft, headingIndex) {
-    // Hidden disclosure bodies must participate in native deletion as well.
-    // Restore these original nodes' states for undo after replacement detaches them.
-    const disclosures = Array.from(editor.querySelectorAll('details'), node => [node, node.getAttribute('open'), node.getAttribute('contenteditable')]);
-    for (const [node] of disclosures) {
-        node.open = true;
-        node.setAttribute('contenteditable', 'false');
-    }
-    editor.getBoundingClientRect();
-    // Start the replacement in ordinary editable text. A range beginning in a
-    // summary inherits the browser's native disclosure editing restrictions.
-    const anchor = document.createElement('span');
-    anchor.textContent = '\u200B';
-    const endAnchor = anchor.cloneNode(true);
-    editor.prepend(anchor);
-    editor.append(endAnchor);
-    if (!editAnchors.has(editor)) {
-        const anchors = new Set();
-        editAnchors.set(editor, anchors);
-        editor.addEventListener('input', () => {
-            for (const reference of anchors) {
-                const node = reference.deref();
-                if (!node) anchors.delete(reference);
-                else if (editor.contains(node)) node.remove();
-            }
-        });
-    }
-    editAnchors.get(editor).add(new WeakRef(anchor));
-    editAnchors.get(editor).add(new WeakRef(endAnchor));
-    // Insert the actual top-level blocks atomically, rather than wrapping the
-    // entire note in a transport div that would accumulate on each toggle.
-    const marker = `section-${crypto.randomUUID()}`;
-    const blocks = Array.from(draft.children, (node, index) => {
-        const attributes = [node.getAttribute('contenteditable'), node.getAttribute('data-section-edit-block')];
-        node.setAttribute('contenteditable', 'false');
-        node.setAttribute('data-section-edit-block', `${marker}-${index}`);
-        return attributes;
-    });
-    const selection = window.getSelection();
-    const replacement = document.createRange();
-    replacement.selectNodeContents(editor);
-    replacement.setStart(anchor.firstChild, 0);
-    replacement.setEnd(endAnchor.firstChild, endAnchor.firstChild.length);
-    selection.removeAllRanges();
-    selection.addRange(replacement);
-    try {
-        document.execCommand('insertHTML', false, draft.innerHTML);
-    } finally {
-        for (const [node, open, editable] of disclosures) {
-            if (open === null) node.removeAttribute('open');
-            else node.setAttribute('open', open);
-            if (editable === null) node.removeAttribute('contenteditable');
-            else node.setAttribute('contenteditable', editable);
-        }
-    }
-    const inserted = Array.from(editor.querySelectorAll('[data-section-edit-block]'))
-        .filter(node => node.getAttribute('data-section-edit-block').startsWith(`${marker}-`));
-    if (!inserted.length) {
-        anchor.remove();
-        endAnchor.remove();
-        return false;
-    }
-    anchor.remove();
-    endAnchor.remove();
-    for (const node of inserted) {
-        const index = Number(node.getAttribute('data-section-edit-block').slice(marker.length + 1));
-        const [editable, previousMarker] = blocks[index];
-        if (editable === null) node.removeAttribute('contenteditable');
-        else node.setAttribute('contenteditable', editable);
-        if (previousMarker === null) node.removeAttribute('data-section-edit-block');
-        else node.setAttribute('data-section-edit-block', previousMarker);
-    }
-    const heading = editor.querySelectorAll(headings)[headingIndex];
-    if (heading) {
-        const caret = document.createRange();
-        caret.selectNodeContents(heading);
-        caret.collapse(false);
-        selection.removeAllRanges();
-        selection.addRange(caret);
-    }
-    return true;
+    return replaceEditorBlocks(editor, editor.firstChild, editor.lastChild, draft.innerHTML, headings, headingIndex);
 }

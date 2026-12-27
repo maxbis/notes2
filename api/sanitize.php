@@ -142,6 +142,18 @@ function sanitize_note_html($html, $allowedTags, $allowedAttrsByTag, $forbiddenT
                     continue;
                 }
 
+                // Column sizing is percentage-only; do not allow arbitrary CSS.
+                if ($tag === 'col' && $name === 'width') {
+                    $value = (string)$attr->nodeValue;
+                    $width = (float)substr($value, 0, -1);
+                    if (preg_match('/^(?:\d{1,2}(?:\.\d{1,2})?|100(?:\.0{1,2})?)%$/D', $value) !== 1 || $width <= 0 || $width > 100) {
+                        $toRemove[] = $attr->nodeName;
+                    } else {
+                        $node->setAttribute('width', (string)$width . '%');
+                    }
+                    continue;
+                }
+
                 if ($tag === 'a' && $name === 'href' && !$isSafeHref($attr->nodeValue)) {
                     $toRemove[] = $attr->nodeName;
                     continue;

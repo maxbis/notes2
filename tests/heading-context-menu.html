@@ -1,0 +1,167 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Heading context menu checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<input id="noteTitle" value="Heading test">
+<div id="noteMeta"></div>
+<button id="bulletListBtn" hidden></button><button id="numberedListBtn" hidden></button>
+<button id="insertDateBtn" hidden></button><button id="insertCheckmarkBtn" hidden></button>
+<div id="noteContent" class="editor-content" contenteditable="true"></div>
+<pre id="results"></pre>
+<script type="module">
+import state, { activateNote } from '../public/js/state.js';
+import { initToolbar } from '../public/js/toolbar-selection.js';
+import { setupFormattingToolbar } from '../public/js/toolbar-setup.js';
+import { initSave, trackChanges } from '../public/js/save.js';
+
+const editor = document.querySelector('#noteContent');
+const results = document.querySelector('#results');
+const writes = [];
+const originalMatchMedia = window.matchMedia.bind(window);
+let mobile = false, coarse = false;
+window.matchMedia = query => query === '(pointer: fine)' ? { matches: !coarse }
+    : query.includes('768px') ? { matches: mobile } : originalMatchMedia(query);
+window.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    writes.push(body);
+    return Response.json({ ...state.currentNote, ...body, version: state.originalVersion + 1,
+        updated_at: new Date().toISOString() });
+};
+initSave({ refreshNotesView() {} });
+initToolbar({ trackChanges });
+setupFormattingToolbar();
+// Same input wiring as the application: native undo/redo must schedule saves too.
+editor.addEventListener('input', trackChanges);
+function check(ok, label) {
+    results.textContent += (ok ? 'PASS ' : 'FAIL ') + label + '\n';
+    if (!ok) throw Error(label);
+}
+function fixture(html) {
+    clearTimeout(state.autoSaveTimer);
+    clearTimeout(state.changeCheckTimer);
+    editor.innerHTML = html;
+    activateNote({ hash_id: 'heading-test', title: 'Heading test', content: html, tags: [], version: 1 });
+}
+function open(selector) {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 50 });
+    editor.querySelector(selector).dispatchEvent(event);
+    return event.defaultPrevented;
+}
+function item(label) {
+    return [...document.querySelectorAll('.heading-context-menu button')].find(button => button.textContent === label);
+}
+function dismiss() { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }
+async function saved(html) {
+    const count = writes.length;
+    const deadline = Date.now() + 6000;
+    while (writes.length === count || state.saveQueue.runnerPromise) {
+        if (Date.now() > deadline) throw Error('Timed out waiting for autosave');
+        await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    check(writes.at(-1).content === html && !state.hasUnsavedChanges, 'Autosave persists exact HTML and clears dirty state');
+}
+try {
+    const original = '<h1>Other heading</h1><h2 id="target" class="indent-1"><em>Target</em></h2><p>Body</p><h2>Next</h2>';
+    fixture(original);
+    const untouchedBody = editor.querySelector('p');
+    editor.focus();
+    const selection = window.getSelection();
+    selection.selectAllChildren(editor);
+    check(open('#target em'), 'Desktop right-click on inline heading text opens menu');
+    check(document.querySelectorAll('.heading-context-menu button').length === 5
+        && item('H2').getAttribute('aria-checked') === 'true', 'Five actions with current heading level indicated');
+    item('H4').click();
+    const changed = editor.innerHTML;
+    check(editor.querySelector('h4#target.indent-1 em')?.textContent === 'Target'
+        && editor.querySelector('h1')?.textContent === 'Other heading', 'Changes only right-clicked heading and preserves attributes and formatting');
+    check(editor.querySelector('p') === untouchedBody, 'Heading edits retain unrelated live editor nodes');
+    await saved(changed);
+    document.execCommand('undo');
+    check(editor.innerHTML === original, 'One undo restores heading level exactly');
+    check(window.getSelection().isCollapsed && editor.querySelector('#target').contains(window.getSelection().anchorNode),
+        'Undo leaves a caret in the heading instead of selecting the note');
+    check(!editor.querySelector('[contenteditable="false"], [data-note-edit-anchor], [data-section-edit-block]'),
+        'Undo restores editable content without temporary transaction markup');
+    check(open('#target em') && item('H2').getAttribute('aria-checked') === 'true', 'Heading menu still works after undo');
+    dismiss();
+    await saved(original);
+    document.execCommand('redo');
+    check(editor.innerHTML === changed, 'One redo restores heading change exactly');
+    check(window.getSelection().isCollapsed, 'Redo leaves a collapsed caret');
+    await saved(changed);
+    const revision = state.editRevision;
+    open('#target'); item('H4').click();
+    check(state.editRevision === revision && !state.hasUnsavedChanges, 'Choosing current level is a no-op');
+
+    open('#target'); item('Make section collapsible').click();
+    const wrapped = editor.innerHTML;
+    check(editor.querySelector('details[open] > summary > h4#target em')
+        && editor.querySelector('details').textContent === 'TargetBody', 'Menu wraps correct section at heading boundary');
+    await saved(wrapped);
+    document.execCommand('undo'); check(editor.innerHTML === changed, 'Undo reverses menu wrap');
+    document.execCommand('redo'); check(editor.innerHTML === wrapped, 'Redo restores menu wrap');
+    open('#target'); item('H3').click();
+    const relabeled = editor.innerHTML;
+    check(editor.querySelector('summary > h3#target em'), 'Changes level inside summary');
+    document.execCommand('undo'); check(editor.innerHTML === wrapped, 'Undo restores summary heading level');
+    document.execCommand('redo'); check(editor.innerHTML === relabeled, 'Redo restores summary heading level');
+    open('#target'); item('Remove collapsible section').click();
+    const unwrapped = editor.innerHTML;
+    check(!editor.querySelector('details') && editor.querySelector('h3#target em'), 'Menu unwraps summary preserving heading');
+    document.execCommand('undo'); check(editor.innerHTML === relabeled, 'Undo restores removed disclosure');
+    document.execCommand('redo'); check(editor.innerHTML === unwrapped, 'Redo removes disclosure again');
+    await saved(unwrapped);
+
+    fixture('<h2 id="target">Target</h2><p>Body</p>');
+    open('#target'); item('H4').click();
+    const fourthLevel = editor.innerHTML;
+    open('#target'); item('H1').click();
+    const firstLevel = editor.innerHTML;
+    document.execCommand('undo');
+    check(editor.innerHTML === fourthLevel, 'Successive heading changes have separate undo steps');
+    document.execCommand('undo');
+    check(editor.innerHTML === '<h2 id="target">Target</h2><p>Body</p>', 'Second undo restores original heading without duplication');
+    document.execCommand('redo');
+    check(editor.innerHTML === fourthLevel, 'First redo restores only the first heading change');
+    document.execCommand('redo');
+    check(editor.innerHTML === firstLevel && window.getSelection().isCollapsed, 'Second redo restores the second change with a caret');
+    await saved(firstLevel);
+
+    fixture('<details><summary><h2><div>Closed heading</div></h2></summary><p>Hidden</p></details>');
+    const closed = editor.innerHTML;
+    open('h2 div'); item('H1').click();
+    check(editor.querySelector('details:not([open]) > summary > h1 > div')?.textContent === 'Closed heading', 'Closed summary and authored div survive level change');
+    document.execCommand('undo'); check(editor.innerHTML === closed, 'Undo restores closed summary exactly');
+    document.execCommand('redo'); check(editor.querySelector('summary h1 div'), 'Redo retains authored heading wrapper');
+
+    for (const html of ['<ul><li><h2>List heading</h2></li></ul>', '<table><tbody><tr><td><h2>Table heading</h2></td></tr></tbody></table>', '<details open><summary>Title</summary><h2>Body heading</h2></details>']) {
+        fixture(html); open('h2');
+        check(item('Make section collapsible').disabled, 'Existing section restriction disables toggle');
+        item('H4').click(); check(editor.querySelector('h4'), 'Restricted section still permits level changes');
+    }
+    fixture('<h6>Six</h6><p>Paragraph</p>'); open('h6'); item('H2').click();
+    check(editor.querySelector('h2')?.textContent === 'Six', 'Menu supports existing H5/H6 headings');
+    for (const mode of ['mobile', 'coarse', 'source', 'readonly', 'hidden']) {
+        mobile = mode === 'mobile'; coarse = mode === 'coarse'; state.isHtmlMode = mode === 'source';
+        editor.contentEditable = mode === 'readonly' ? 'false' : 'true'; editor.hidden = mode === 'hidden';
+        check(!open('h2') && !document.querySelector('.heading-context-menu'), 'Native menu retained in ' + mode + ' mode');
+    }
+    mobile = coarse = state.isHtmlMode = editor.hidden = false; editor.contentEditable = 'true';
+    check(!open('p'), 'Ordinary text retains native context menu');
+    open('h2'); dismiss(); check(!document.querySelector('.heading-context-menu'), 'Escape dismisses menu');
+    open('h2');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    check(document.activeElement === item('H2'), 'Arrow keys navigate menu');
+    document.dispatchEvent(new Event('scroll')); check(!document.querySelector('.heading-context-menu'), 'Scroll dismisses menu');
+    open('h2'); editor.innerHTML = '<h1>Replacement note</h1>'; item('H4').click();
+    check(editor.innerHTML === '<h1>Replacement note</h1>', 'Stale menu cannot edit a replacement note');
+    clearTimeout(state.autoSaveTimer); clearTimeout(state.changeCheckTimer);
+    results.textContent += 'DONE\n';
+} catch (error) {
+    clearTimeout(state.autoSaveTimer); clearTimeout(state.changeCheckTimer);
+    results.textContent += 'ERROR ' + error.stack;
+    throw error;
+}
+</script>

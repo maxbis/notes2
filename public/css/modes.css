@@ -231,6 +231,12 @@
     cursor: default;
 }
 
+.heading-context-menu button[aria-checked="true"]::after {
+    content: '✓';
+    float: right;
+    margin-left: 1rem;
+}
+
 .list-context-menu-separator {
     height: 1px;
     margin: 5px 4px;

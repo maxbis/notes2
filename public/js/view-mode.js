@@ -3,9 +3,10 @@ import { isMobileLayout } from './utils.js';
 import { getEditorHtml } from './editor.js';
 import { renderNoteCode } from './public-code.js';
 import { applySearchHighlights, clearSearchHighlights } from './search-highlights.js';
+import { normalizeColumnWidth } from './table-width-values.js';
 
 const preference = 'notes2.noteMode';
-const previewTags = new Set('h1 h2 h3 h4 h5 h6 p br b i strong em u s small span mark li ol ul blockquote hr pre code details summary table thead tbody th tr td div a'.split(' '));
+const previewTags = new Set('h1 h2 h3 h4 h5 h6 p br b i strong em u s small span mark li ol ul blockquote hr pre code details summary table caption colgroup col thead tbody tfoot th tr td div a'.split(' '));
 
 function renderPreview(preview) {
     // Source mode can contain unsaved markup. Only attach passive note elements.
@@ -24,6 +25,12 @@ function renderPreview(preview) {
             continue;
         }
         for (const attr of Array.from(el.attributes)) {
+            if (el.localName === 'col' && attr.name === 'width') {
+                const width = normalizeColumnWidth(attr.value);
+                if (width) el.setAttribute('width', width);
+                else el.removeAttribute('width');
+                continue;
+            }
             if (el.localName === 'details' && attr.name === 'open') continue;
             if (['class', 'colspan', 'rowspan', 'data-todo-id', 'data-todo-completed-at', 'data-todo-completed-label'].includes(attr.name)) continue;
             if (el.localName === 'a' && attr.name === 'href' && /^(https?:|mailto:|tel:|#|\/)/i.test(attr.value.trim())) continue;

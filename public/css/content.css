@@ -370,12 +370,25 @@
 
 .editor-content th,
 .editor-content td {
-    padding: 0.5rem 0.75rem;
+    padding: 0.35rem 0.75rem;
     border-right: 1px solid var(--wp-border-subtle);
     border-bottom: 1px solid var(--wp-border-subtle);
     text-align: left;
     vertical-align: top;
     overflow-wrap: anywhere;
+}
+
+.editor-content :is(th, td) > p:first-child { margin-top: 0; }
+.editor-content :is(th, td) > p:last-child { margin-bottom: 0; }
+
+/* Fixed layout makes unspecified columns divide the remaining percentage equally. */
+.editor-content table:has(> colgroup > col[width]) {
+    table-layout: fixed;
+}
+
+.editor-content table:has(> colgroup > col[width]) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+    /* Legacy cell hints must not compete with the whole-column setting. */
+    width: auto !important;
 }
 
 .editor-content th {

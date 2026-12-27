@@ -37,7 +37,7 @@ export function openListContextMenu(className, point, items) {
         }
     }
 
-    for (const { label, title, action, separator = false, disabled = false } of items) {
+    for (const { label, title, action, separator = false, disabled = false, checked } of items) {
         if (separator) {
             const divider = document.createElement('div');
             divider.className = 'list-context-menu-separator';
@@ -48,7 +48,8 @@ export function openListContextMenu(className, point, items) {
         const button = document.createElement('button');
         button.type = 'button';
         button.disabled = disabled;
-        button.setAttribute('role', 'menuitem');
+        button.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
+        if (checked !== undefined) button.setAttribute('aria-checked', String(checked));
         button.textContent = label;
         if (title) button.title = title;
         button.onclick = () => {
