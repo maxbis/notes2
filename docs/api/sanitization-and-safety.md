@@ -31,6 +31,7 @@ Document the backend safety rules that keep stored note HTML constrained, normal
    - unsupported tags are unwrapped so their child text can survive
    - event handlers and inline styles are always stripped
    - only per-tag allowlisted attributes are preserved
+   - collapsible sections preserve `details`, `summary`, and the boolean `open` attribute on `details`; paste and view-mode filters support the same markup
 4. Links are filtered.
    - safe values can start with `#` or `/`
    - otherwise only `http:`, `https:`, `mailto:`, and `tel:` are allowed

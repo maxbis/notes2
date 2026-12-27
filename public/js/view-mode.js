@@ -5,7 +5,7 @@ import { renderNoteCode } from './public-code.js';
 import { applySearchHighlights, clearSearchHighlights } from './search-highlights.js';
 
 const preference = 'notes2.noteMode';
-const previewTags = new Set('h1 h2 h3 h4 p br b i strong em u s small span mark li ol ul blockquote hr pre code table thead tbody th tr td div a'.split(' '));
+const previewTags = new Set('h1 h2 h3 h4 p br b i strong em u s small span mark li ol ul blockquote hr pre code details summary table thead tbody th tr td div a'.split(' '));
 
 function renderPreview(preview) {
     // Source mode can contain unsaved markup. Only attach passive note elements.
@@ -24,6 +24,7 @@ function renderPreview(preview) {
             continue;
         }
         for (const attr of Array.from(el.attributes)) {
+            if (el.localName === 'details' && attr.name === 'open') continue;
             if (['class', 'colspan', 'rowspan', 'data-todo-id', 'data-todo-completed-at', 'data-todo-completed-label'].includes(attr.name)) continue;
             if (el.localName === 'a' && attr.name === 'href' && /^(https?:|mailto:|tel:|#|\/)/i.test(attr.value.trim())) continue;
             el.removeAttribute(attr.name);
@@ -102,7 +103,7 @@ export function initViewMode() {
         preview.scrollTop = 0;
     });
     preview.addEventListener('dblclick', event => {
-        if (isMobileLayout() || event.target.closest('button, a')) return;
+        if (isMobileLayout() || event.target.closest('button, a, summary')) return;
         // Highlighting splits text nodes. Map the clicked word by text offset.
         const selection = window.getSelection();
         let offset = 0;

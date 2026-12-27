@@ -6,6 +6,7 @@ const ALLOWED_TAGS = new Set([
     'li', 'ol', 'ul',
     'blockquote', 'hr',
     'pre', 'code',
+    'details', 'summary',
     'table', 'thead', 'tbody', 'th', 'tr', 'td',
     'div',
     'a'
@@ -42,6 +43,8 @@ const ALLOWED_ATTRS_BY_TAG = {
     hr: new Set([]),
     pre: new Set([]),
     code: new Set(['class']),
+    details: new Set(['open']),
+    summary: new Set([]),
     a: new Set(['href'])
 };
 

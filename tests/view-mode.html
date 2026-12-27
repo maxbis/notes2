@@ -28,6 +28,7 @@ main.editor { height: 360px; max-width: 640px; }
 import { initViewMode, setViewMode } from '../public/js/view-mode.js';
 import { getEditorHtml, setEditorHtml, setHtmlMode } from '../public/js/editor.js';
 import state from '../public/js/state.js';
+import { sanitizeHtmlForPaste } from '../public/js/smart-paste.js';
 
 const results = document.querySelector('#results');
 function check(condition, message) {
@@ -48,6 +49,29 @@ try {
     check(!preview.hidden && preview.textContent === 'First', 'Restores mode and renders loaded note');
     setEditorHtml('<p>Second</p>');
     check(preview.textContent === 'Second', 'Switching notes updates preview');
+    setViewMode(false);
+    const disclosure = '<details open onclick="bad()"><summary onmouseover="bad()">Virtual Host</summary><pre><code class="language-nginx">server {\n    listen 80;\n}</code></pre><script>bad()<\/script></details>';
+    setEditorHtml(disclosure);
+    const disclosureDraft = getEditorHtml();
+    setViewMode(true);
+    const details = preview.querySelector('details');
+    check(details?.open && details.querySelector('summary').textContent === 'Virtual Host'
+        && details.querySelector('code').textContent.includes('listen 80;'), 'Disclosure and nested code survive preview');
+    check(!details.querySelector('script') && !preview.querySelector('[onclick], [onmouseover]'), 'Disclosure preview strips unsafe content');
+    details.querySelector('summary').click();
+    check(!details.open, 'Summary collapses disclosure');
+    details.querySelector('summary').click();
+    check(details.open, 'Summary expands disclosure');
+    details.querySelector('summary').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    check(!preview.hidden && getEditorHtml() === disclosureDraft, 'Summary interaction stays in View and leaves draft untouched');
+    const pasted = document.createElement('template');
+    pasted.innerHTML = sanitizeHtmlForPaste(disclosure);
+    check(pasted.content.querySelector('details')?.open && pasted.content.querySelector('summary')
+        && pasted.content.querySelector('code') && !pasted.content.querySelector('script, [onclick], [onmouseover]'), 'Paste preserves safe disclosure markup');
+    setViewMode(false);
+    setEditorHtml('<details><summary>Closed</summary><p>Body</p></details>');
+    setViewMode(true);
+    check(!preview.querySelector('details').open, 'Disclosure without open starts collapsed');
     document.querySelector('#noteEditBtn').click();
     editor.innerHTML = '<pre><code class="language-js">const a = 1;\n\nlet b = a;</code></pre>' + '<p>Draft</p>'.repeat(40);
     const draft = getEditorHtml();

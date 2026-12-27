@@ -7,6 +7,7 @@ $ALLOWED_TAGS = [
     'li', 'ol', 'ul',
     'blockquote', 'hr',
     'pre', 'code',
+    'details', 'summary',
     'table', 'thead', 'tbody', 'th', 'tr', 'td',
     'div',
     'a'
@@ -42,6 +43,8 @@ $ALLOWED_ATTRS_BY_TAG = [
     'hr' => [],
     'pre' => ['class'],
     'code' => ['class'],
+    'details' => ['open'],
+    'summary' => [],
     'a' => ['href'],
 ];
 
