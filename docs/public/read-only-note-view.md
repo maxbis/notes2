@@ -9,6 +9,7 @@ Describe how public note links are resolved and rendered outside the authenticat
 - Public entrypoint: `/Users/maxbisschop/dev/www/notes2/public/public/index.php`
 - Renderer: `/Users/maxbisschop/dev/www/notes2/public.php`
 - Shared note styles: `/Users/maxbisschop/dev/www/notes2/public/style.css`
+- Stylesheet partials: `/Users/maxbisschop/dev/www/notes2/public/css/`
 - Public-default setting helper: `/Users/maxbisschop/dev/www/notes2/api/settings_helper.php`
 
 ## Inputs/Outputs
@@ -36,6 +37,7 @@ Describe how public note links are resolved and rendered outside the authenticat
    - the note title is escaped before output
    - note content is rendered as stored HTML because content is sanitized on write
 6. The page reuses the editor visual language in a reduced read-only layout.
+   - `style.css` imports the same `public/css/` partials used by the authenticated shell.
 7. Highlight.js is loaded for `pre code` blocks.
    - if a `pre` block does not already contain `code`, the script wraps its content before highlighting
 
@@ -58,6 +60,7 @@ Describe how public note links are resolved and rendered outside the authenticat
 - `/Users/maxbisschop/dev/www/notes2/public.php`
 - `/Users/maxbisschop/dev/www/notes2/public/public/index.php`
 - `/Users/maxbisschop/dev/www/notes2/public/style.css`
+- `/Users/maxbisschop/dev/www/notes2/public/css/`
 - `/Users/maxbisschop/dev/www/notes2/api/database.php`
 - `/Users/maxbisschop/dev/www/notes2/api/settings_helper.php`
 - `/Users/maxbisschop/dev/www/notes2/docs/api/notes-api.md`

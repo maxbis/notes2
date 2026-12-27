@@ -9,6 +9,7 @@ Describe how note saves work during normal editing, context switches, and page e
 - Main event wiring: `/Users/maxbisschop/dev/www/notes2/public/app.js`
 - Save queue and unload fallback: `/Users/maxbisschop/dev/www/notes2/public/js/save.js`
 - Note selection and new-note flow: `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- Sidebar rendering after saves: `/Users/maxbisschop/dev/www/notes2/public/js/notes-list.js`
 - Server-side update semantics: `/Users/maxbisschop/dev/www/notes2/api/handlers/put.php`
 
 ## Inputs/Outputs
@@ -78,4 +79,3 @@ The [state architecture](../public/js/state-management.md) describes draft gener
 - `/Users/maxbisschop/dev/www/notes2/public/js/state.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/indicators.js`
 - `/Users/maxbisschop/dev/www/notes2/api/handlers/post.php`
-- `/Users/maxbisschop/dev/www/notes2/auto-save-readme.MD`

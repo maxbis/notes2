@@ -6,7 +6,9 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 
 ## Location
 
-- Note list and selection behavior: `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- Note selection, create, delete, pin, and freshness: `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- Sidebar list rendering: `/Users/maxbisschop/dev/www/notes2/public/js/notes-list.js`
+- Search, pagination, and list-view tabs: `/Users/maxbisschop/dev/www/notes2/public/js/notes-query.js`
 - Title grouping, autocomplete, and moves: `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`
 - Note summary normalization: `/Users/maxbisschop/dev/www/notes2/public/js/note-summary.js`
 - Save queue and conflict handling: `/Users/maxbisschop/dev/www/notes2/public/js/save.js`
@@ -31,6 +33,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 ## Flow/Behavior
 
 1. App startup calls `loadNotes()`.
+   - `notes-query.js` loads the first metadata page. `notes.js` then selects the requested or first note when the editor is still empty.
    - The frontend requests up to 100 metadata summaries per page on desktop and 20 on mobile from `api.php?view=list`.
    - Sidebar state omits complete note content and stores server-generated previews.
    - Summaries are normalized so missing tags become `[]` and pin flags become `0` or `1`.
@@ -46,6 +49,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
    - The selected note is also synced back into the URL.
 
 3. Search and tag filters run on the server.
+   - `notes-query.js` owns debounce, request cancellation, pagination, and list-view tabs. `notes-list.js` renders the resulting summaries.
    - Search input is debounced for 250 milliseconds.
    - Search text and all active tags are sent to the metadata endpoint.
    - A newer query aborts the previous request and stale responses are ignored.
@@ -132,6 +136,8 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 ## Related Files
 
 - `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/notes-list.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/notes-query.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/note-summary.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/save.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/state.js`

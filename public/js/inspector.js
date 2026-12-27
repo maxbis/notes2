@@ -126,7 +126,7 @@ export function renderSaveStatus() {
     }
 }
 
-// Keep this breakpoint in sync with .inspector-panel in style.css.
+// Keep this breakpoint in sync with .inspector-panel in css/responsive.css.
 const inspectorLayout = window.matchMedia('(min-width: 1280px)');
 export function watchInspectorVisibility() {
     document.addEventListener('visibilitychange', () => {

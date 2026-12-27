@@ -12,7 +12,11 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 require_once __DIR__ . '/login/validate.php';
 
 $warmPaperVersion = (string) filemtime(__DIR__ . '/public/warm-paper/warm-paper.css');
-$styleVersion = (string) filemtime(__DIR__ . '/public/style.css');
+$styleFiles = array_merge(
+    [__DIR__ . '/public/style.css'],
+    glob(__DIR__ . '/public/css/*.css') ?: []
+);
+$styleVersion = (string) max(array_map('filemtime', $styleFiles));
 $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
 
 ?>

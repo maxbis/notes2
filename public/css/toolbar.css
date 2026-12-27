@@ -1,0 +1,99 @@
+/* Formatting toolbar. */
+/* Toolbar styles */
+.toolbar {
+    --toolbar-surface: var(--wp-surface-input);
+    --toolbar-control-color: color-mix(in srgb, var(--wp-text-primary) 30%, var(--wp-text-secondary));
+    --group-gap: 1rem;
+    --toolbar-inset: 2.75rem;
+    padding: 0.36rem var(--toolbar-inset);
+    border-bottom: 1px solid var(--wp-border-subtle);
+    display: flex;
+    gap: 0.3rem var(--group-gap);
+    background: var(--toolbar-surface);
+    align-items: center;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+}
+
+.toolbar-group {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.16rem;
+}
+
+/* Place the divider in the gap, skipping hidden groups in HTML mode. */
+.toolbar-group:not([hidden]) ~ .toolbar-group::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: calc(var(--group-gap) / -2);
+    height: 1.25rem;
+    width: 1px;
+    background: var(--wp-border-subtle);
+    pointer-events: none;
+}
+
+.wp-theme .toolbar-btn {
+    width: auto;
+    min-width: 34px;
+    height: 34px;
+    flex: none;
+    color: var(--toolbar-control-color);
+    font-size: 0.8rem;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wp-theme .toolbar-group-utility .toolbar-btn {
+    padding-inline: 0.45rem;
+}
+
+.wp-theme .toolbar-btn:enabled:not(.active):is(:hover, :focus-visible, :active) {
+    background: var(--wp-accent-soft);
+    color: var(--wp-accent-hover);
+}
+
+.wp-theme .toolbar-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+    background: transparent;
+    color: var(--toolbar-control-color);
+}
+
+.wp-theme .toolbar-btn.active {
+    background: var(--wp-surface-selected);
+    border-color: var(--wp-accent-border);
+    color: var(--wp-accent-hover);
+}
+
+/* Cover dividers that fall into the left gutter when groups wrap. */
+@media (min-width: 769px) and (max-width: 1140px) {
+    .toolbar { --group-gap: 0.75rem; --toolbar-inset: 1rem; }
+    .toolbar::after {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        z-index: 1;
+        width: calc(var(--toolbar-inset) - 4px);
+        background: var(--toolbar-surface);
+        pointer-events: none;
+    }
+    .toolbar-group { gap: 0; }
+}
+
+.toolbar-btn strong {
+    font-weight: 700;
+}
+
+.toolbar-btn em {
+    font-style: italic;
+    font-weight: 500;
+}
+
+.toolbar-btn .small-text-icon {
+    font-size: 0.62rem;
+    font-weight: 650;
+    line-height: 1;
+}
+

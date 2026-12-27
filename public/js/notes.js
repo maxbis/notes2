@@ -1,47 +1,41 @@
-import { splitTitle, noteInGroupPath } from './note-groups.js';
+import { noteInGroupPath } from './note-groups.js';
 import { initNoteMoves } from './note-moves.js';
 import { initGroupRename } from './note-rename.js';
-// CRUD operations for notes
+// Note lifecycle: selection, create, delete, pin, rename, and freshness.
 import state, { AUTO_SAVE_DELAY_MS, activateNote, resetDraftState, beginNoteSelection, finishNoteSelection,
-    applyNotesList, applyNotesPage, beginSearch, resetSearchState, updateNoteSummary,
-    applyNoteMetadata, applyPinState, applyGroupRename, removeNote } from './state.js';
-import { ApiError, deleteNote as requestDeleteNote, getNote, getNoteVersion, listNotes, moveNote, setPinned, restoreNoteVersion } from './api.js';
+    updateNoteSummary, applyNoteMetadata, applyPinState, applyGroupRename, removeNote } from './state.js';
+import { ApiError, deleteNote as requestDeleteNote, getNote, getNoteVersion, moveNote, setPinned, restoreNoteVersion } from './api.js';
 import { setViewMode } from './view-mode.js';
 import { setEditorHtml, setHtmlMode } from './editor.js';
-import { escapeHtml, formatDate, isMobileLayout } from './utils.js';
 import { updateUnsavedIndicator, updateNoteStatus } from './indicators.js';
 import { showDeleteConfirmDialog } from './modals.js';
-import { getActiveTagFilters, refreshAvailableTags, setCurrentTags } from './tags.js';
+import { refreshAvailableTags, setCurrentTags } from './tags.js';
 import { renderInspector } from './inspector.js';
-import {
-    normalizePinnedFlag, noteToSummary, sortNotesByPinnedAndUpdated
-} from './note-summary.js';
+import { normalizePinnedFlag } from './note-summary.js';
 import { applySearchHighlights } from './search-highlights.js';
-import { getNoteSharingStatus, SHARING_STATUS } from './sharing-state.js';
+import {
+    currentSearchTerm, hasServerFilters, remapCollapsedGroups, renderNotesList
+} from './notes-list.js';
+import {
+    loadNotesPage, refreshNotesView, resetPageRequest
+} from './notes-query.js';
+
+export { renderNotesList } from './notes-list.js';
+export { filterNotes, refreshNotesView, setupListViewTabs } from './notes-query.js';
 
 // Dependencies that will be injected
 let saveNote = null;
 let hideNotesSidebarForEditing = null;
 let showModal = null;
-const GROUP_STORAGE_KEY = 'notes2.folderState';
-const LIST_VIEW_STORAGE_KEY = 'notes2.listView';
 
 const FRESHNESS_CHECK_THROTTLE_MS = 5000;
 const FRESHNESS_CHECK_INTERVAL_MS = 60000;
-let pageObserver = null;
-let pageLoading = false;
-let pageFailed = false;
-const SEARCH_DEBOUNCE_MS = 250;
 // Must be block HTML: bare text in a contenteditable breaks Enter (insertParagraph); see editor.js EMPTY_EDITOR_HTML.
 const DEFAULT_NEW_NOTE_CONTENT = '<p>empty note</p>';
 let lastFreshnessCheck = 0;
 let freshnessIntervalId = null;
-let notesQueryTimerId = null;
-let notesQueryController = null;
-let notesQuerySequence = 0;
 let noteSelectionController = null;
 let noteSelectionSequence = 0;
-let notesLoadSequence = 0;
 const pendingMetadataUpdates = new Map();
 
 export function getPendingMetadataUpdate(hashId) {
@@ -87,59 +81,6 @@ export function updatePinButtons(note = null) {
     });
 }
 
-function currentSearchTerm() {
-    return (document.getElementById('searchInput')?.value || '').trim();
-}
-
-function hasServerFilters(searchTerm = currentSearchTerm()) {
-    return searchTerm !== '' || getActiveTagFilters().length > 0;
-}
-
-function noteSharingIndicatorHtml(note) {
-    const status = getNoteSharingStatus(note, state.publicDefaultHashId);
-    if (status === SHARING_STATUS.PRIVATE) return '';
-
-    const isDefault = status === SHARING_STATUS.DEFAULT_PUBLISHED;
-    const icon = isDefault
-        ? `
-            <path d="m3 11 9-8 9 8"></path>
-            <path d="M5 10v10h14V10"></path>
-            <path d="M9 20v-6h6v6"></path>
-        `
-        : `
-            <circle cx="12" cy="12" r="9"></circle>
-            <path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21M12 3C9.5 5.5 8.2 8.5 8.2 12S9.5 18.5 12 21"></path>
-        `;
-    return `
-        <span class="note-item-sharing ${isDefault ? 'note-item-sharing--default' : 'note-item-sharing--published'}"
-              title="${escapeHtml(status.label)}"
-              aria-label="Sharing status: ${escapeHtml(status.label)}">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                ${icon}
-            </svg>
-        </span>
-    `;
-}
-
-function noteItemHtml(note, title) {
-    return `
-        <div class="note-item ${(state.pendingNoteHashId || state.selectedNoteHashId) === note.hash_id ? 'active' : ''}"
-             draggable="${state.listView === 'groups' && matchMedia('(pointer: fine)').matches}"
-             data-note-id="${escapeHtml(note.hash_id)}" onclick="window.selectNote('${note.hash_id}')">
-            <span class="note-grip" aria-hidden="true">⠿</span>
-            <div class="note-item-header">
-                <div class="note-item-title">${normalizePinnedFlag(note) ? '<span class="note-item-pin" aria-hidden="true">📌</span>' : ''}${escapeHtml(title || 'Untitled')}</div>
-                <div class="note-item-trailing">
-                    ${noteSharingIndicatorHtml(note)}
-                    <div class="note-item-date">${formatDate(note.updated_at)}</div>
-                    <button class="note-move" type="button" title="Move to…" aria-label="Move ${escapeHtml(title || 'Untitled')} to…" aria-haspopup="dialog">•••</button>
-                </div>
-            </div>
-            <div class="note-item-preview">${escapeHtml((note.preview || '').substring(0, 100))}</div>
-        </div>
-    `;
-}
-
 function setEditorLoading(isLoading) {
     const title = document.getElementById('noteTitle');
     const editor = document.getElementById('noteContent');
@@ -150,16 +91,6 @@ function setEditorLoading(isLoading) {
     if (editor) editor.setAttribute('contenteditable', isLoading ? 'false' : 'true');
     if (htmlEditor) htmlEditor.disabled = isLoading;
     if (editorShell) editorShell.setAttribute('aria-busy', isLoading ? 'true' : 'false');
-}
-
-async function fetchNotesMetadata({ searchTerm = '', tags = [], cursor, signal } = {}) {
-    const data = await listNotes({ limit: isMobileLayout() ? 20 : 100, searchTerm, tags, cursor, signal });
-
-    return {
-        notes: (Array.isArray(data?.notes) ? data.notes : []).map(noteToSummary),
-        publicDefaultHashId: data?.public_default_hash_id || null,
-        nextCursor: data?.next_cursor || null
-    };
 }
 
 function getRequestedNoteHashId() {
@@ -181,70 +112,6 @@ function syncCurrentNoteToUrl(hashId) {
         window.history.replaceState({}, '', url.toString());
     } catch {
         // Ignore history/url sync issues.
-    }
-}
-
-function loadGroupState() {
-    try {
-        const stored = localStorage.getItem(GROUP_STORAGE_KEY);
-        const parsed = stored ? JSON.parse(stored) : {};
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            return Object.create(null);
-        }
-
-        // Group names are case-insensitive. Normalizing persisted keys also
-        // preserves collapsed state created before grouping was normalized.
-        return Object.entries(parsed).reduce((groupState, [groupName, isCollapsed]) => {
-            const groupKey = normalizeGroupKey(groupName);
-            groupState[groupKey] = groupState[groupKey] === true || isCollapsed === true;
-            return groupState;
-        }, Object.create(null));
-    } catch (error) {
-        return Object.create(null);
-    }
-}
-
-function normalizeGroupKey(groupName) {
-    return String(groupName).toLowerCase();
-}
-
-function saveGroupState(groupState) {
-    try {
-        localStorage.setItem(GROUP_STORAGE_KEY, JSON.stringify(groupState));
-    } catch (error) {
-        // Ignore persistence errors (e.g. storage disabled)
-    }
-}
-
-function remapCollapsedGroups(fromPath, toPath) {
-    const groupState = loadGroupState();
-    const from = fromPath.toLowerCase();
-    const to = toPath.toLowerCase();
-    const next = Object.create(null);
-    for (const [key, isCollapsed] of Object.entries(groupState)) {
-        let nextKey = key;
-        if (key === from) nextKey = to;
-        else if (key.startsWith(from + '.')) nextKey = to + key.slice(from.length);
-        next[nextKey] = next[nextKey] === true || isCollapsed === true;
-    }
-    saveGroupState(next);
-}
-
-function loadListView() {
-    try {
-        const stored = localStorage.getItem(LIST_VIEW_STORAGE_KEY);
-        if (stored === 'all' || stored === 'groups') return stored;
-    } catch (error) {
-        // Ignore
-    }
-    return 'groups';
-}
-
-function saveListView(view) {
-    try {
-        localStorage.setItem(LIST_VIEW_STORAGE_KEY, view);
-    } catch (error) {
-        // Ignore
     }
 }
 
@@ -382,275 +249,13 @@ export function stopFreshnessInterval() {
 }
 
 export async function loadNotes() {
-    void refreshAvailableTags();
-    const sequence = ++notesLoadSequence;
-    try {
-        const data = await fetchNotesMetadata();
-        if (sequence !== notesLoadSequence) return;
-        applyNotesList(data);
-        updatePinButtons(state.currentNote);
-        if (hasServerFilters()) {
-            await refreshNotesView();
-        } else {
-            resetSearchState();
-            renderNotesList();
-        }
-        if (state.notes.length > 0 && !state.currentNote) {
-            const requestedHashId = getRequestedNoteHashId();
-            await selectNote(requestedHashId || state.notes[0].hash_id);
-        }
-    } catch (error) {
-        if (sequence !== notesLoadSequence) return;
-        console.error('Error loading notes:', error);
-        const notesList = document.getElementById('notesList');
-        if (notesList) {
-            notesList.innerHTML = '<div class="empty-state wp-empty"><p>Could not load notes</p></div>';
-        }
+    const result = await loadNotesPage();
+    if (!result?.ready) return;
+    updatePinButtons(state.currentNote);
+    if (state.notes.length > 0 && !state.currentNote) {
+        const requestedHashId = getRequestedNoteHashId();
+        await selectNote(requestedHashId || state.notes[0].hash_id);
     }
-}
-
-function resetPageRequest() {
-    pageObserver?.disconnect();
-    pageLoading = false;
-    pageFailed = false;
-    notesQueryController?.abort();
-    notesQueryController = null;
-    notesQuerySequence += 1;
-}
-
-function renderPageButton(list, filtered) {
-    const cursor = filtered ? state.searchCursor : state.notesCursor;
-    if (!cursor) return;
-
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'notes-more btn-secondary wp-button wp-button--secondary';
-    button.setAttribute('aria-live', 'polite');
-    button.disabled = pageLoading;
-    button.textContent = pageLoading ? 'Loading…' : pageFailed ? 'Could not load notes. Retry' : 'Load more notes';
-    list.append(button);
-    const load = () => {
-        if (!pageLoading && list.contains(button)) loadNextPage(list, filtered, cursor, button);
-    };
-    button.addEventListener('click', load);
-    if (!pageLoading && !pageFailed && window.IntersectionObserver) {
-        pageObserver = new IntersectionObserver(entries => {
-            if (entries.some(entry => entry.isIntersecting)) load();
-        }, { root: list, rootMargin: '0px 0px 160px' });
-        pageObserver.observe(button);
-    }
-}
-
-async function loadNextPage(list, filtered, cursor, button) {
-    pageObserver?.disconnect();
-    pageLoading = true;
-    pageFailed = false;
-    button.disabled = true;
-    button.textContent = 'Loading…';
-    const sequence = ++notesQuerySequence;
-    notesQueryController = new AbortController();
-    const searchTerm = currentSearchTerm();
-    const queryRevision = state.searchRevision;
-    try {
-        const data = await fetchNotesMetadata({
-            searchTerm, tags: getActiveTagFilters(), cursor, signal: notesQueryController.signal
-        });
-        if (sequence !== notesQuerySequence) return;
-        if (!applyNotesPage(data.notes, data.nextCursor, { filtered, append: true, queryRevision })) return;
-    } catch (error) {
-        if (sequence !== notesQuerySequence) return;
-        console.error('Error loading more notes:', error);
-        pageFailed = true;
-    }
-    pageLoading = false;
-    // New items in earlier groups can shift the visible rows down.
-    const top = list.getBoundingClientRect().top;
-    const anchor = state.listView === 'groups' && Array.from(list.querySelectorAll('.note-item, .note-group-header'))
-        .find(row => row.getBoundingClientRect().bottom > top && row.getClientRects().length);
-    const offset = anchor && anchor.getBoundingClientRect().top;
-    renderNotesList(searchTerm);
-    if (anchor) {
-        const selector = anchor.dataset.noteId
-            ? `[data-note-id="${CSS.escape(anchor.dataset.noteId)}"]`
-            : `.note-group-header[data-group="${CSS.escape(anchor.dataset.group)}"]`;
-        const row = list.querySelector(selector);
-        if (row) list.scrollTop += row.getBoundingClientRect().top - offset;
-    }
-}
-
-function getGroup(groups, name, prefix = '') {
-    const path = prefix + name;
-    const key = normalizeGroupKey(path);
-    if (!groups.has(key)) groups.set(key, { key, name, path, children: new Map(), items: [] });
-    return groups.get(key);
-}
-
-export function renderNotesList(searchTerm = '') {
-    const notesList = document.getElementById('notesList');
-    if (!notesList) return;
-
-    pageObserver?.disconnect();
-    const normalizedSearchTerm = (searchTerm || '').trim();
-    const filteredView = hasServerFilters(normalizedSearchTerm);
-    if (notesList) {
-        notesList.classList.toggle('search-active', filteredView);
-    }
-    if (state.isNotesQueryLoading && filteredView) {
-        notesList.innerHTML = '<div class="empty-state wp-empty"><p>Searching…</p></div>';
-        return;
-    }
-
-    const filteredNotes = filteredView
-        ? (Array.isArray(state.searchResults) ? state.searchResults : [])
-        : state.notes;
-
-    if (!filteredNotes.length && !(filteredView ? state.searchCursor : state.notesCursor)) {
-        notesList.innerHTML = '<div class="empty-state wp-empty"><p>No notes found</p></div>';
-        return;
-    }
-
-    if (state.listView === 'all') {
-        const sorted = sortNotesByPinnedAndUpdated(filteredNotes);
-        const itemsHtml = sorted.map(note => noteItemHtml(note, note.title || 'Untitled')).join('');
-        notesList.innerHTML = `<div class="notes-list-flat">${itemsHtml}</div>`;
-        renderPageButton(notesList, filteredView);
-        return;
-    }
-
-    const groupState = loadGroupState();
-    const groups = new Map();
-    for (const note of filteredNotes) {
-        const { parent, child, title } = splitTitle(note.title);
-        let group = getGroup(groups, parent);
-        if (child) group = getGroup(group.children, child, group.path + '.');
-        group.items.push({ note, title });
-    }
-
-    function renderGroup({ key: groupKey, name: groupName, path, children, items }) {
-        const isCollapsed = groupState[groupKey] === true;
-        const itemsHtml = items
-            .map(({ note, title }) => noteItemHtml(note, title))
-            .join('');
-
-        return `
-            <div class="note-group" data-path="${escapeHtml(path)}" data-group="${escapeHtml(groupKey)}" data-collapsed="${isCollapsed ? 'true' : 'false'}">
-                <button class="note-group-header" type="button" aria-expanded="${!isCollapsed}" data-group="${escapeHtml(groupKey)}">
-                    <span class="note-group-caret" aria-hidden="true"></span>
-                    <span class="note-group-title">${escapeHtml(groupName)}</span>
-                </button>
-                <div class="note-group-items" ${isCollapsed ? 'hidden' : ''}>
-                    ${Array.from(children.values(), renderGroup).join('')}
-                    ${itemsHtml}
-                </div>
-            </div>
-        `;
-    }
-
-    notesList.innerHTML = Array.from(groups.values(), renderGroup).join('');
-    renderPageButton(notesList, filteredView);
-    notesList.querySelectorAll('.note-group-header').forEach(button => {
-        button.addEventListener('click', () => {
-            const groupName = button.dataset.group;
-            const groupEl = button.closest('.note-group');
-            const itemsEl = groupEl ? groupEl.querySelector('.note-group-items') : null;
-            const isCollapsed = groupEl && groupEl.dataset.collapsed === 'true';
-            const nextCollapsed = !isCollapsed;
-
-            if (groupEl) {
-                groupEl.dataset.collapsed = nextCollapsed ? 'true' : 'false';
-            }
-            button.setAttribute('aria-expanded', (!nextCollapsed).toString());
-            if (itemsEl) {
-                itemsEl.hidden = nextCollapsed;
-            }
-
-            if (groupName) {
-                groupState[groupName] = nextCollapsed;
-                saveGroupState(groupState);
-            }
-        });
-    });
-}
-
-export function setupListViewTabs() {
-    const stored = loadListView();
-    if (stored === 'all' || stored === 'groups') {
-        state.listView = stored;
-    }
-
-    const tabs = document.querySelectorAll('.list-view-tab');
-    const searchInput = document.getElementById('searchInput');
-    tabs.forEach(btn => {
-        const view = btn.dataset.view;
-        const isActive = state.listView === view;
-        btn.classList.toggle('active', isActive);
-        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-        btn.addEventListener('click', () => {
-            if (state.listView === view) return;
-            state.listView = view;
-            saveListView(view);
-            tabs.forEach(b => {
-                b.classList.toggle('active', b.dataset.view === view);
-                b.setAttribute('aria-selected', b.dataset.view === view ? 'true' : 'false');
-            });
-            renderNotesList(searchInput ? searchInput.value : '');
-        });
-    });
-}
-
-export async function refreshNotesView() {
-    resetPageRequest();
-    const searchTerm = currentSearchTerm();
-    const tags = getActiveTagFilters();
-
-    if (!searchTerm && !tags.length) {
-        resetSearchState();
-        renderNotesList('');
-        return;
-    }
-
-    const requestSequence = notesQuerySequence;
-    notesQueryController = new AbortController();
-    const queryRevision = beginSearch(searchTerm);
-    renderNotesList(searchTerm);
-
-    try {
-        const data = await fetchNotesMetadata({
-            searchTerm,
-            tags,
-            signal: notesQueryController.signal
-        });
-        if (requestSequence !== notesQuerySequence) return;
-
-        if (!applyNotesPage(data.notes, data.nextCursor, { filtered: true, queryRevision })) return;
-        renderNotesList(searchTerm);
-    } catch (error) {
-        if (error?.name === 'AbortError' || requestSequence !== notesQuerySequence) return;
-        if (!applyNotesPage([], null, { filtered: true, queryRevision })) return;
-        console.error('Error searching notes:', error);
-        const notesList = document.getElementById('notesList');
-        if (notesList) {
-            notesList.innerHTML = '<div class="empty-state wp-empty"><p>Could not search notes</p></div>';
-        }
-    }
-}
-
-export function filterNotes(e) {
-    const searchTerm = e?.target?.value ?? currentSearchTerm();
-    beginSearch(searchTerm);
-    applySearchHighlights(state.searchTerm);
-    clearTimeout(notesQueryTimerId);
-    resetPageRequest();
-
-    if (!hasServerFilters(state.searchTerm)) {
-        refreshNotesView();
-        return;
-    }
-
-    renderNotesList(state.searchTerm);
-    notesQueryTimerId = setTimeout(() => {
-        refreshNotesView();
-    }, SEARCH_DEBOUNCE_MS);
 }
 
 // Timer cancellation is an effect owned by the lifecycle controller.
@@ -1090,12 +695,12 @@ export async function refreshCurrentNote() {
     const selection = noteSelectionSequence;
     const revision = state.editRevision;
     const version = state.originalVersion;
-    
+
     try {
         const note = await getNote(hashId);
         if (selection !== noteSelectionSequence || state.currentNote?.hash_id !== hashId
             || revision !== state.editRevision || version !== state.originalVersion) return;
-        
+
         if (note?.hash_id === hashId) {
             displayLoadedNote(note);
             void refreshAvailableTags();

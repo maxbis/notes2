@@ -1,0 +1,188 @@
+/* Note list rows and sharing indicators. */
+.notes-list-flat .note-item {
+    margin-left: 0;
+    padding-left: 0.5rem;
+}
+
+.notes-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.2rem 2px 0 0;
+}
+
+.notes-more {
+    display: block;
+    margin: 0.5rem auto;
+    min-height: 40px;
+}
+
+.notes-more:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.note-group {
+    margin-bottom: 0.35rem;
+}
+
+.note-group-header {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 100%;
+    padding: 0.2rem 0.8rem;
+    background: none;
+    border: none;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--wp-text-secondary);
+    cursor: pointer;
+}
+
+.note-group-header:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
+.note-group-caret {
+    width: 0;
+    height: 0;
+    border-top: 5px solid transparent;
+    border-bottom: 5px solid transparent;
+    border-left: 6px solid var(--wp-text-secondary);
+    transform: rotate(90deg);
+    transition: transform 0.15s ease;
+}
+
+.note-group-items > .note-group {
+    margin: 0.25rem 0 0.35rem 1rem;
+    border-left: 1px solid var(--wp-border-subtle);
+}
+
+.note-group-items .note-group-header {
+    text-transform: none;
+    font-size: 0.85rem;
+    padding-block: 0.35rem;
+}
+
+.note-group-header[aria-expanded="false"] .note-group-caret {
+    transform: rotate(0deg);
+}
+
+.note-group-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.note-group-items .note-item {
+    margin-left: 0.2rem;
+    padding-left: 1rem;
+}
+
+.note-item {
+    position: relative;
+    padding: 0.58rem 0.72rem;
+    margin-bottom: 0.28rem;
+    border-radius: 14px;
+    cursor: pointer;
+    transition: background-color 0.2s, border-color 0.2s, box-shadow 0.2s;
+    border: 1px solid transparent;
+}
+
+.note-item:not(.active):not(:last-child)::after {
+    content: "";
+    position: absolute;
+    right: 0.72rem;
+    bottom: -3px;
+    left: 0.72rem;
+    height: 1px;
+    background: var(--wp-border-subtle);
+    pointer-events: none;
+}
+
+.note-item:hover {
+    background: var(--sidebar-card-hover);
+}
+
+.note-item-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: 0.5rem;
+    align-items: baseline;
+    min-width: 0;
+    margin-bottom: 0.15rem;
+}
+
+.note-item-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+    margin-bottom: 0;
+    color: var(--wp-text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.note-item-pin {
+    display: inline-block;
+    margin-right: 0.28rem;
+    font-size: 0.82em;
+    opacity: 0.78;
+}
+
+.note-item-trailing {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.38rem;
+    min-width: 0;
+}
+
+.note-item-sharing {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    min-width: 1rem;
+    color: var(--wp-text-secondary);
+    font-size: 0.65rem;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.note-item-sharing svg {
+    width: 0.9rem;
+    height: 0.9rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.7;
+}
+
+.note-item-sharing--default {
+    color: var(--wp-accent);
+}
+
+.note-item-preview {
+    font-size: 0.82rem;
+    color: var(--wp-text-secondary);
+    margin-bottom: 0.18rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.note-item-date {
+    font-size: 0.75rem;
+    color: var(--wp-text-secondary);
+    font-weight: 400;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+

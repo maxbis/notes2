@@ -7,7 +7,8 @@ Document how note titles encode a three-level name with `.` separators, how the 
 ## Location
 
 - Title splitting and move rewriting: `/Users/maxbisschop/dev/www/notes2/public/js/note-groups.js`
-- Grouped sidebar rendering: `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- Grouped sidebar rendering: `/Users/maxbisschop/dev/www/notes2/public/js/notes-list.js`
+- Group rename coordination: `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
 - Title autocomplete: `/Users/maxbisschop/dev/www/notes2/public/js/group-autocomplete.js`
 - Drag, drop, and move menu: `/Users/maxbisschop/dev/www/notes2/public/js/note-moves.js`
 - Desktop group rename menu: `/Users/maxbisschop/dev/www/notes2/public/js/note-rename.js`
@@ -152,6 +153,7 @@ Document how note titles encode a three-level name with `.` separators, how the 
 
 - `/Users/maxbisschop/dev/www/notes2/public/js/note-groups.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/notes-list.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/group-autocomplete.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/note-moves.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/note-rename.js`

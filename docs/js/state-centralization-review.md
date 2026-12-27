@@ -170,7 +170,7 @@ To reproduce the independent state tests, run the Node command above. To run bro
 
 These checks establish behavior under deterministic delayed/failing requests and a local real API. Mobile coverage uses Chromium viewports and the existing mobile fixture, not physical devices or Safari. The Markdown fixture supplies a deterministic parser stub, and clipboard output is stubbed for browser automation. Native clipboard permissions, CDN availability and actual browser-close delivery remain environmental concerns; unload saves remain best effort.
 
-Subsequent P2 work can split rendering/event setup from `notes.js` and formatting behavior from `toolbar.js` independently. A portable repository-level runner for the existing browser fixtures would make these regressions easier to execute in CI. Additional state modules are not warranted by the current application size.
+A portable repository-level runner for the existing browser fixtures would make these regressions easier to execute in CI. Additional state modules are not warranted by the current application size.
 
 ## Related Files
 

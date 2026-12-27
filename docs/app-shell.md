@@ -9,6 +9,7 @@ Describe the authenticated Notes application shell, its major screen regions, ho
 - Main shell markup: `/Users/maxbisschop/dev/www/notes2/app.php`
 - Frontend bootstrap and event wiring: `/Users/maxbisschop/dev/www/notes2/public/app.js`
 - Shared visual shell styles: `/Users/maxbisschop/dev/www/notes2/public/style.css`
+- Stylesheet partials: `/Users/maxbisschop/dev/www/notes2/public/css/`
 - Web app manifest: `/Users/maxbisschop/dev/www/notes2/public/manifest.webmanifest`
 
 ## Inputs/Outputs
@@ -25,6 +26,8 @@ Describe the authenticated Notes application shell, its major screen regions, ho
 ## Flow/Behavior
 
 1. `app.php` performs access validation before rendering the app shell.
+   - `style.css` is a barrel that `@import`s the ordered partials in `public/css/`, matching the Warm Paper barrel in `public/warm-paper/`.
+   - Cache-busting uses the newest modification time of `style.css` and those partials.
 2. The HTML defines four main UI areas:
    - the header with create, recent, reload, and import actions
    - the sidebar with search, tag filters, All notes and Groups tabs, and the note list
@@ -67,8 +70,11 @@ Describe the authenticated Notes application shell, its major screen regions, ho
 - `/Users/maxbisschop/dev/www/notes2/app.php`
 - `/Users/maxbisschop/dev/www/notes2/public/app.js`
 - `/Users/maxbisschop/dev/www/notes2/public/style.css`
+- `/Users/maxbisschop/dev/www/notes2/public/css/`
 - `/Users/maxbisschop/dev/www/notes2/public/manifest.webmanifest`
 - `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/notes-list.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/notes-query.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/save.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/editor.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/group-autocomplete.js`

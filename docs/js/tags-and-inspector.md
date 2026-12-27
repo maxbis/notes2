@@ -74,4 +74,5 @@ Document how tags are normalized and edited, how tag-based filtering works, and 
 - `/Users/maxbisschop/dev/www/notes2/public/js/indicators.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/state.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/notes.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/notes-query.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/save.js`

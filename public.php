@@ -6,7 +6,19 @@ require_once __DIR__ . '/api/settings_helper.php';
 $public_token = isset($_GET['id']) ? trim((string)$_GET['id']) : '';
 
 function public_asset_url($path) {
-    $version = @filemtime(__DIR__ . '/public/' . $path);
+    if ($path === 'style.css') {
+        $styleFiles = array_merge(
+            [__DIR__ . '/public/style.css'],
+            glob(__DIR__ . '/public/css/*.css') ?: []
+        );
+        $mtimes = array_filter(
+            array_map(static fn($file) => @filemtime($file), $styleFiles),
+            static fn($mtime) => $mtime !== false
+        );
+        $version = $mtimes === [] ? false : max($mtimes);
+    } else {
+        $version = @filemtime(__DIR__ . '/public/' . $path);
+    }
     $suffix = $version === false ? '' : '?v=' . rawurlencode((string) $version);
     return htmlspecialchars($path . $suffix, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }

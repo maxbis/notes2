@@ -3,3 +3,5 @@ config.local.php
 config.*.local.php
 .env
 login/validkeys.txt
+.DS_Store
+/output/

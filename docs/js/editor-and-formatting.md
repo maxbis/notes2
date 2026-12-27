@@ -7,7 +7,9 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
 ## Location
 
 - Editor HTML mode and serialization: `/Users/maxbisschop/dev/www/notes2/public/js/editor.js`
-- Toolbar actions and caret-aware formatting: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar.js`
+- Toolbar public entrypoint: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar.js`
+- Toolbar selection, caret, and editor-state helpers: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-selection.js`
+- Formatting toolbar setup, commands, and keyboard UX: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-setup.js`
 - Simple insertion helpers: `/Users/maxbisschop/dev/www/notes2/public/js/insert.js`
 - Paste sanitization and markdown-aware import logic: `/Users/maxbisschop/dev/www/notes2/public/js/smart-paste.js`
 - PDF export rendering: `/Users/maxbisschop/dev/www/notes2/public/js/pdf-export.js`
@@ -34,7 +36,7 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
    - the canonical raw HTML when HTML mode is active
    - the live `innerHTML` when rich-text mode is active
 4. `formatHtmlForDisplay()` pretty-prints HTML for readability in HTML mode without changing the semantic content being saved.
-5. The toolbar module applies inline formatting, headings, lists, indentation classes, block structure changes, links, and utility insertions.
+5. `toolbar.js` remains the public import surface. Selection and caret helpers live in `toolbar-selection.js`; `setupFormattingToolbar()` lives in `toolbar-setup.js`. The toolbar applies inline formatting, headings, lists, indentation classes, block structure changes, links, and utility insertions.
    - Todo-list formatting converts selected lines or an existing bullet list into todo items.
    - each todo receives a stable ID and creation timestamp in its saved HTML
    - clicking its square toggles an ISO completion timestamp and a human-readable completion label
@@ -82,6 +84,8 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
 
 - `/Users/maxbisschop/dev/www/notes2/public/js/editor.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/toolbar.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-selection.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-setup.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/insert.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/todos.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/smart-paste.js`

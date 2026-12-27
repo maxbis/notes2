@@ -1,0 +1,250 @@
+/* Reading mode and note-move affordances. */
+/* Note reading mode */
+.note-mode {
+    display: flex;
+    flex-shrink: 0;
+    margin-left: 0.6rem;
+    padding: 2px;
+    gap: 2px;
+    background: var(--wp-surface-input);
+    border: 1px solid var(--wp-border-subtle);
+    border-radius: 0.65rem;
+}
+
+.note-mode button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0 0.6rem;
+    min-height: 32px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--wp-text-secondary);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    cursor: pointer;
+}
+
+.note-mode svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+}
+
+.note-mode button:hover {
+    color: var(--wp-text-primary);
+    background: var(--wp-surface-subtle);
+}
+
+.note-mode button[aria-pressed="true"] {
+    color: var(--wp-accent-hover);
+    border-color: var(--wp-accent-border);
+    background: var(--wp-surface-selected);
+}
+
+.preview-shell { display: contents; }
+#notePreview, #notePreview .todo-checkbox { cursor: default; }
+#notePreview a { cursor: pointer; }
+.view-mode .tag-input, .view-mode .tag-input-shell, .view-mode .tag-chip-remove,
+.view-mode .tag-editor:has(.tag-chips:empty) { display: none; }
+
+.mobile-note-mode {
+    flex: 0 0 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 0.65rem;
+    color: var(--wp-accent);
+    background: var(--wp-surface-input);
+    cursor: pointer;
+}
+
+.mobile-note-mode:active { background: var(--wp-surface-selected); }
+.mobile-note-mode svg {
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.editor:not(.view-mode) .mode-pencil,
+.editor.view-mode .mode-check { display: none; }
+
+/* Move individual notes */
+.note-grip {
+    display: none;
+    position: absolute;
+    left: 0.15rem;
+    top: 0.62rem;
+    color: var(--wp-text-secondary);
+    cursor: grab;
+}
+
+.note-item[draggable="true"]:hover .note-grip { display: block; }
+.note-item.drag-source { opacity: 0.5; }
+
+.note-group.drop-target {
+    background: var(--wp-accent-soft);
+    box-shadow: inset 0 0 0 1px var(--wp-accent);
+    border-radius: 0.65rem;
+}
+
+.note-group.drop-target > .note-group-header { color: var(--wp-accent-hover); }
+
+.note-drag-preview {
+    position: fixed;
+    left: -1000px;
+    top: 0;
+    padding: 0.55rem 1rem;
+    max-width: 16rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border: 1px solid var(--wp-accent);
+    background: var(--wp-surface-panel);
+    border-radius: 0.65rem;
+    box-shadow: var(--wp-shadow-floating);
+}
+
+.note-move, .move-menu button, .move-toast button {
+    border: 0;
+    background: transparent;
+    color: var(--wp-text-secondary);
+    font: inherit;
+    cursor: pointer;
+    border-radius: 0.5rem;
+}
+
+.note-move {
+    font-size: 0.68rem;
+    line-height: 1;
+    width: 1.65rem;
+    height: 1.65rem;
+    margin: -0.3rem -0.35rem -0.3rem 0;
+    letter-spacing: 0.05em;
+}
+
+.note-move:hover, .move-menu button:enabled:hover, .move-toast button:hover {
+    color: var(--wp-accent-hover);
+    background: var(--wp-accent-soft);
+}
+
+@media (pointer: coarse) {
+    .note-move { width: 2.45rem; height: 2.45rem; margin-block: -0.6rem; }
+}
+
+.move-menu, .move-toast {
+    margin: auto;
+    border-radius: 1rem;
+    box-shadow: var(--wp-shadow-floating);
+    border: 1px solid var(--wp-border-subtle);
+    background: var(--wp-surface-panel);
+    color: var(--wp-text-primary);
+}
+
+.move-menu {
+    width: min(24rem, 92vw);
+    padding: 1rem;
+    max-height: 85dvh;
+}
+
+.move-menu::backdrop { background: rgb(30 24 16 / 30%); }
+.move-menu form { display: flex; align-items: center; justify-content: space-between; }
+.move-menu h2 { font-size: 1.1rem; }
+.move-menu form button { font-size: 1.5rem; width: 2.25rem; }
+.move-menu p {
+    color: var(--wp-text-secondary);
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.move-menu input { margin: 0.75rem 0; width: 100%; }
+.move-options { max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; }
+.move-options button {
+    display: block;
+    text-align: left;
+    width: 100%;
+    padding: 0.65rem;
+    overflow-wrap: anywhere;
+    color: var(--wp-text-primary);
+}
+.move-options button:disabled { color: var(--wp-text-secondary); cursor: default; opacity: 0.7; }
+
+.move-toast {
+    position: fixed;
+    z-index: 1300;
+    inset: auto 0 calc(1.25rem + var(--safe-area-bottom));
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    max-width: min(92vw, 32rem);
+    padding: 0.65rem 1rem;
+    gap: 1rem;
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+}
+.move-toast button { padding: 0.4rem; color: var(--wp-accent-hover); font-weight: 600; flex: none; }
+
+.list-context-menu {
+    position: fixed;
+    z-index: 1400;
+    min-width: 9rem;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--wp-border-subtle);
+    border-radius: 10px;
+    background: var(--wp-surface-panel);
+    box-shadow: var(--wp-shadow-floating);
+}
+
+.list-context-menu button {
+    display: block;
+    width: 100%;
+    min-height: 38px;
+    padding: 0.45rem 0.7rem;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--wp-text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.list-context-menu button:enabled:hover,
+.list-context-menu button:focus-visible {
+    background: var(--wp-accent-soft);
+    color: var(--wp-accent-hover);
+}
+
+.list-context-menu button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.list-context-menu-separator {
+    height: 1px;
+    margin: 5px 4px;
+    background: var(--wp-border-subtle);
+}
+
+.rename-menu {
+    margin: auto;
+    padding: 0;
+}
+
+.rename-menu::backdrop { background: rgb(37 37 37 / 34%); }
+.rename-path {
+    margin: 0 0 1rem;
+    color: var(--wp-text-secondary);
+}
+.rename-error { margin: 0.5rem 0 0; }

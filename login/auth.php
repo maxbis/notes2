@@ -10,7 +10,7 @@
 // When set to true, the login validator will expose detailed
 // reasons for access being denied. Leave this false in production.
 if (!defined('LOGIN_VALIDATION_DEBUG')) {
-    define('LOGIN_VALIDATION_DEBUG', true);
+    define('LOGIN_VALIDATION_DEBUG', false);
 }
 
 /**

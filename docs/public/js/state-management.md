@@ -26,7 +26,7 @@ All shared properties are listed here. Controllers own effects; `state.js` owns 
 - Editor draft: title and rich-text HTML live in the editor DOM; `currentTags` holds draft tags. `isHtmlMode` and `htmlModeRawHtml` belong to `editor.js`; source-mode input in `app.js` updates the canonical HTML. The unused `htmlModeDirty` property was removed.
 - Save coordination: `autoSaveTimer`, `changeCheckTimer`, `saveQueue`, and `unloadSavePromise` belong to `save.js`. `saveQueue` has `runnerPromise`, `pending`, `pendingShowFeedback`, `pendingForceOverwrite`, and `idleWaiters`. Operations coalesce/detach values; the controller runs promises, resolves waiters, and cancels timers. `isIndicatorSaveInProgress` belongs to the manual-save UI in `app.js`.
 - Collections: `notes` and `searchResults` contain summaries, never complete content. New saves enter the base collection. Existing filtered rows may be patched, but the server decides filtered membership.
-- Search and pagination: `searchTerm`, `searchRevision`, `isNotesQueryLoading`, `notesCursor`, and `searchCursor`. `notes.js` owns debounce, cancellation, observer, and request sequence checks. Query generations additionally protect state application.
+- Search and pagination: `searchTerm`, `searchRevision`, `isNotesQueryLoading`, `notesCursor`, and `searchCursor`. `notes-query.js` owns debounce, cancellation, observer, and request sequence checks. Query generations additionally protect state application.
 - Tags: `availableTags` contains collection-wide tag counts and recency; `activeTagFilters` and `showAllSidebarTags` are sidebar choices. `tags.js` owns the tag request and rendering; tag changes invalidate obsolete filtered results.
 - Pinning and sharing: pin/public flags are fields on the active note and summaries. `publicDefaultHashId` is the shared setting. There is no second pin/sharing copy.
 - UI preferences: `listView` remains the flat/groups choice. Storage keys stay `notes2.listView`, `notes2.folderState`, and `notes2.noteMode`. View/edit mode, collapsed groups, dialog state, and mobile sidebar visibility remain owned by their DOM/local-storage controllers rather than adding duplicate shared booleans.
@@ -35,7 +35,7 @@ All shared properties are listed here. Controllers own effects; `state.js` owns 
 
 ### Local controller state
 
-Request controllers, selection/query/load sequence counters, pagination status/observers, freshness interval handles, and the per-note metadata promise map remain in `notes.js`. They coordinate effects, not additional note data. Autocomplete request/revision/index, drag source/target/scroll timers, move undo state, group-rename busy status, global-search results and active index, dialog focus, toolbar selection ranges, and inspector metric caches remain local to their feature. Global-search results are transient dialog projections and do not replace sidebar search state.
+Selection sequence counters, freshness interval handles, and the per-note metadata promise map remain in `notes.js`. Query and load sequence counters plus pagination status and observers remain in `notes-query.js`. They coordinate effects, not additional note data. Autocomplete request/revision/index, drag source/target/scroll timers, move undo state, group-rename busy status, global-search results and active index, dialog focus, toolbar selection ranges, and inspector metric caches remain local to their feature. Global-search results are transient dialog projections and do not replace sidebar search state.
 
 ## Flow/Behavior
 
@@ -91,7 +91,7 @@ if (!applyNotesPage(page.notes, page.next_cursor, { filtered: true, queryRevisio
 renderNotesList(searchTerm);
 ```
 
-A controller must also invalidate its local request sequence and cancel obsolete work, as `notes.js` does. These examples omit feature-specific errors and payload validation.
+A controller must also invalidate its local request sequence and cancel obsolete work, as `notes-query.js` does for list requests and `notes.js` does for selection. These examples omit feature-specific errors and payload validation.
 
 Direct assignment is appropriate for a single controller-owned effect handle or display choice: timer handles, running queue/unload promises, manual save indicator, HTML canonical string/mode, list view, and sidebar expansion. Tag-filter assignments remain in `tags.js` followed immediately by search invalidation. Do not directly assign active-note, baseline, collection, or multi-field search state in a new feature.
 

@@ -1,0 +1,390 @@
+/* Global search and sidebar tag filters. */
+/* Global note search */
+.global-search[hidden] {
+    display: none;
+}
+
+.global-search {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: clamp(4.5rem, 12vh, 8rem) 1rem 1rem;
+    background: rgba(37, 37, 37, 0.28);
+    backdrop-filter: blur(2px);
+}
+
+.global-search-panel {
+    width: min(760px, 100%);
+    max-height: min(680px, calc(100dvh - 6rem));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--wp-surface-panel);
+    border: 1px solid var(--wp-border-subtle);
+    border-radius: 16px;
+    box-shadow: var(--wp-shadow-floating);
+}
+
+.global-search-label {
+    padding: 1rem 1.1rem 0.3rem;
+    color: var(--wp-text-heading-muted);
+    font-size: var(--wp-text-xs);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.global-search-input-shell {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0 1rem 0.75rem;
+    padding: 0.3rem 0.4rem 0.3rem 0.85rem;
+    background: var(--wp-surface-input);
+    border: 1px solid var(--wp-border-strong);
+    border-radius: 12px;
+}
+
+.global-search-input-shell:focus-within {
+    border-color: var(--wp-accent);
+    box-shadow: 0 0 0 3px var(--wp-focus-ring);
+}
+
+.global-search-input-icon {
+    font-size: 1rem;
+}
+
+.global-search-input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.65rem 0;
+    border: 0 !important;
+    outline: 0;
+    box-shadow: none !important;
+    background: transparent !important;
+    color: var(--wp-text-primary);
+    font-size: 1rem;
+}
+
+.global-search-close {
+    white-space: nowrap;
+}
+
+.global-search-results {
+    overflow-y: auto;
+    padding: 0.25rem 0.7rem 0.7rem;
+    border-top: 1px solid var(--wp-border-subtle);
+}
+
+.global-search-result {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.24rem;
+    padding: 0.75rem 0.85rem;
+    border: 0;
+    border-radius: var(--wp-radius-control);
+    background: transparent;
+    color: var(--wp-text-primary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.global-search-result:hover,
+.global-search-result.active {
+    background: var(--wp-surface-selected);
+}
+
+.global-search-result:focus-visible {
+    outline: 2px solid var(--wp-accent);
+    outline-offset: -2px;
+}
+
+.global-search-result-title {
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.global-search-result-excerpt {
+    color: var(--wp-text-secondary);
+    font-size: var(--wp-text-sm);
+    line-height: 1.45;
+}
+
+.global-search-result--todo .global-search-result-excerpt::before {
+    content: "☐";
+    margin-right: 0.45rem;
+    color: var(--wp-accent);
+    font-size: 1rem;
+}
+
+.global-search-todo-group {
+    padding: 0.4rem 0 0.55rem;
+    border-bottom: 1px solid var(--wp-border-subtle);
+}
+
+.global-search-todo-group:last-of-type {
+    border-bottom: 0;
+}
+
+.global-search-todo-group-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.45rem 0.85rem 0.15rem;
+}
+
+.global-search-todo-group-title {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 700;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.global-search-todo-group-count {
+    flex: 0 0 auto;
+    color: var(--wp-text-heading-muted);
+    font-size: var(--wp-text-xs);
+    font-weight: 600;
+}
+
+.global-search-todo-group-tags {
+    padding: 0 0.85rem 0.35rem;
+    color: var(--wp-text-heading-muted);
+    font-size: var(--wp-text-xs);
+}
+
+.global-search-todo-group-items .global-search-result {
+    padding-top: 0.55rem;
+    padding-bottom: 0.55rem;
+}
+
+.global-search-result-tags {
+    color: var(--wp-text-heading-muted);
+    font-size: var(--wp-text-xs);
+}
+
+.global-search-result mark {
+    padding: 0 0.08em;
+    border-radius: 2px;
+    background: #f4dfa0;
+    color: inherit;
+}
+
+.global-search-message,
+.global-search-more {
+    padding: 1.2rem 0.85rem;
+    color: var(--wp-text-secondary);
+    font-size: var(--wp-text-sm);
+    text-align: center;
+}
+
+.global-search-message--loading {
+    color: var(--wp-text-heading-muted);
+}
+
+.global-search-more {
+    padding: 0.7rem;
+    border-top: 1px solid var(--wp-border-subtle);
+}
+
+.global-search-help {
+    padding: 0.55rem 1rem;
+    border-top: 1px solid var(--wp-border-subtle);
+    color: var(--wp-text-secondary);
+    font-size: var(--wp-text-xs);
+    text-align: right;
+}
+
+body.global-search-open {
+    overflow: hidden;
+}
+
+@media (max-width: 768px) {
+    .global-search {
+        padding: calc(0.65rem + env(safe-area-inset-top)) 0.55rem 0.55rem;
+    }
+
+    .global-search-panel {
+        max-height: calc(100dvh - 1.2rem - env(safe-area-inset-top));
+        border-radius: 13px;
+    }
+
+    .global-search-label {
+        padding-top: 0.8rem;
+    }
+
+    .global-search-input-shell {
+        margin-right: 0.75rem;
+        margin-left: 0.75rem;
+    }
+
+    .global-search-help {
+        display: none;
+    }
+}
+
+.list-view-tabs {
+    display: flex;
+    gap: 0.4rem;
+    border-bottom: 1px solid var(--wp-border-subtle);
+}
+
+.wp-theme .list-view-tab {
+    min-height: 34px;
+    margin-bottom: -1px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--wp-text-secondary);
+    background: transparent;
+}
+
+.wp-theme .list-view-tab:hover {
+    background: transparent;
+    color: var(--wp-accent-hover);
+}
+
+.wp-theme .list-view-tab.active {
+    border-bottom-color: var(--wp-accent);
+    color: var(--wp-accent);
+    font-weight: 600;
+}
+
+.list-view-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.tag-filters {
+    padding: 0.45rem 0.1rem 0.2rem;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.tag-filter-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+}
+
+.tag-filter-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-left: auto;
+    min-width: 0;
+}
+
+.tag-filter-title {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--wp-accent);
+}
+
+.tag-filter-clear,
+.tag-filter-more {
+    border: none;
+    background: none;
+    color: var(--wp-accent);
+    font-size: 0.77rem;
+    font-weight: 500;
+    padding: 0;
+    white-space: nowrap;
+}
+
+.tag-filter-actions button:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+.tag-filter-chips,
+.tag-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: flex-start;
+    justify-content: flex-start;
+}
+
+.tag-filter-chips.compact {
+    display: block;
+}
+
+.tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: 1px solid var(--wp-border-strong);
+    border-radius: 999px;
+    background: var(--wp-surface-panel);
+    color: var(--wp-text-primary);
+    padding: 0.28rem 0.55rem;
+    font-size: 0.82rem;
+    line-height: 1;
+    opacity: 1;
+    appearance: none;
+}
+
+.tag-chip.sidebar,
+.tag-chip.removable {
+    cursor: pointer;
+}
+
+.tag-chip.sidebar {
+    display: inline-flex;
+    flex: none;
+    width: fit-content;
+    max-width: 100%;
+    padding: 0.18rem 0.42rem;
+    font-size: 0.72rem;
+    line-height: 1.1;
+    white-space: nowrap;
+    flex-direction: row;
+    justify-content: flex-start;
+    align-self: flex-start;
+    border: 1px solid var(--wp-border-subtle);
+    background: var(--wp-surface-panel);
+    margin: 0 0.28rem 0.28rem 0;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.tag-chip.sidebar:hover {
+    background: var(--wp-surface-panel);
+    border-color: var(--wp-accent-border);
+}
+
+.tag-chip.sidebar.active {
+    border-color: var(--wp-accent-border);
+    background: var(--wp-surface-selected);
+    color: var(--accent);
+}
+
+.tag-chip-label,
+.tag-chip-count {
+    display: inline;
+    white-space: nowrap;
+}
+
+.tag-chip-count {
+    color: var(--wp-text-secondary);
+    font-size: 0.68rem;
+}
+
+.tag-chip-remove {
+    color: var(--wp-text-secondary);
+    font-size: 0.95rem;
+}
+

@@ -32,8 +32,8 @@ Document the overall structure of the Notes project so future feature docs have 
 
 1. `public/index.php` redirects the browser to `app.php`.
 2. The PHP entrypoints in `public/` include their implementations from the source root, keeping configuration and helpers outside the document root.
-3. `app.php` renders the authenticated application shell and loads `public/app.js` plus shared styles from `public/style.css`.
-4. `public/app.js` wires together the frontend modules in `public/js/` for note loading, editing, saving, search, tags, sharing, import, export, inspector behavior, and dotted-title grouping.
+3. `app.php` renders the authenticated application shell and loads `public/app.js` plus shared styles from `public/style.css`, which imports the partials in `public/css/`.
+4. `public/app.js` wires together the frontend modules in `public/js/` for note loading, editing, saving, search, tags, sharing, import, export, inspector behavior, and dotted-title grouping. Sidebar rendering lives in `notes-list.js`, list queries in `notes-query.js`, and selection plus create/delete in `notes.js`.
    - [State operations](public/js/state-management.md) own related shared mutations; feature modules retain API, rendering, storage and timer effects.
 5. Frontend data operations call `public/api.php`, which includes the API implementation and dispatches to method-specific handlers in `api/handlers/`.
 6. API handlers use shared helpers in `api/` for sanitization, tags, settings, pinning, database access, and error formatting.
@@ -67,6 +67,7 @@ Document the overall structure of the Notes project so future feature docs have 
 - `/Users/maxbisschop/dev/www/notes2/app.php`
 - `/Users/maxbisschop/dev/www/notes2/public/app.js`
 - `/Users/maxbisschop/dev/www/notes2/public/style.css`
+- `/Users/maxbisschop/dev/www/notes2/public/css/`
 - `/Users/maxbisschop/dev/www/notes2/public.php`
 - `/Users/maxbisschop/dev/www/notes2/api.php`
 - `/Users/maxbisschop/dev/www/notes2/api/`

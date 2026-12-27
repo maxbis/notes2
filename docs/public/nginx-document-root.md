@@ -13,7 +13,7 @@ Deploy Notes where nginx serves the project's `public/` directory.
 ## Inputs/Outputs
 
 - Browser URLs: `/`, `/app.php`, `/api.php`, `/api/notes`, `/login/`, and `/public/?id=...`.
-- Static URLs: `/app.js`, `/js/`, `/style.css`, `/warm-paper/`, `/vendor/`, `/icons/`, `/manifest.webmanifest`, and `/login/login.css`.
+- Static URLs: `/app.js`, `/js/`, `/style.css`, `/css/`, `/warm-paper/`, `/vendor/`, `/icons/`, `/manifest.webmanifest`, and `/login/login.css`.
 - Private files such as `config.php` and `login/validkeys.txt` are not reachable as static files from the document root.
 
 ## Flow/Behavior
