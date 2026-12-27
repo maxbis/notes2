@@ -230,7 +230,7 @@ export function showShareDialog(options) {
         let confirmingRegenerate = false;
         let session;
 
-        titleEl.textContent = 'Sharing';
+        titleEl.textContent = `Sharing — ${note?.title || 'Untitled'}`;
         dialog?.classList.add('sharing-dialog-shell');
         cancelBtn.textContent = 'Close';
         confirmBtn.hidden = false;
@@ -549,12 +549,14 @@ export async function showConflictDialog(serverUpdatedAt, serverTitle, serverCon
     return showModal('⚠️ Conflict Detected', message, 'Overwrite', 'Cancel & Refresh');
 }
 
-export function showDeleteConfirmDialog(isUnsavedDraft = false) {
+export function showDeleteConfirmDialog(isUnsavedDraft = false, noteTitle = null) {
     return showConfirmation({
         title: isUnsavedDraft ? 'Discard New Note' : 'Delete Note',
         message: isUnsavedDraft
             ? 'Discard this new note? Any unsaved content will be lost.'
-            : 'Are you sure you want to delete this note? This action cannot be undone.',
+            : noteTitle !== null
+                ? `Delete “${noteTitle || 'Untitled'}”? This action cannot be undone.`
+                : 'Are you sure you want to delete this note? This action cannot be undone.',
         confirmText: isUnsavedDraft ? 'Discard' : 'Delete',
         cancelText: 'Cancel',
         danger: true

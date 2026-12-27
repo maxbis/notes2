@@ -1,0 +1,269 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note context actions checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<input id="searchInput">
+<div id="notesList" class="notes-list" style="width:330px;height:340px"></div>
+<input id="noteTitle"><div id="noteContent" contenteditable="true"></div>
+<textarea id="noteContentHtml" hidden></textarea>
+<span id="noteMeta"></span><span id="staleBanner" hidden></span>
+<button id="pinNoteBtnInspector"><span class="inspector-action-label">Pin</span></button>
+<button data-note-history>Version history</button>
+<div id="modalOverlay" class="modal-overlay" aria-hidden="true">
+    <div class="wp-dialog" role="dialog">
+        <h2 id="modalTitle"></h2><div id="modalMessage"></div>
+        <button id="modalConfirmBtn">Confirm</button><button id="modalCancelBtn">Cancel</button>
+    </div>
+</div>
+<dialog id="noteHistoryDialog" aria-labelledby="noteHistoryTitle">
+    <h2 id="noteHistoryTitle">Version history</h2><button id="noteHistoryClose">Close</button>
+    <p id="noteHistoryStatus"></p><nav id="noteHistoryList"></nav>
+    <h3 id="noteHistoryPreviewTitle"></h3><p id="noteHistoryTags"></p>
+    <iframe id="noteHistoryPreview" sandbox=""></iframe>
+    <p id="noteHistoryConfirmation" hidden>Restore this version?</p>
+    <button id="noteHistoryCancel" hidden>Cancel restore</button>
+    <button id="noteHistoryRestore" disabled>Restore this version</button>
+</dialog>
+<pre id="result">Running</pre>
+<script type="module">
+import state, { activateNote, resetDraftState } from '../public/js/state.js';
+import { initNotes, renderNotesList, selectNote, getPendingMetadataUpdate } from '../public/js/notes.js';
+import { manageNoteSharing, copyNoteEditorLink, exportNotePdf } from '../public/js/note-actions.js';
+import { initNoteHistory, openNoteHistory } from '../public/js/note-history.js';
+
+const $ = selector => document.querySelector(selector);
+const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+const check = (ok, message) => { if (!ok) throw Error(message); };
+async function waitFor(condition) {
+    for (let i = 0; i < 100; i++) { if (condition()) return; await tick(); }
+    throw Error('Timed out waiting for action');
+}
+const notes = new Map();
+const requests = [], clipboard = [], alerts = [], prints = [];
+let failRead = false, failRestore = false, finishPin = null, delayPin = false, saves = 0;
+let finishRestore = null, delayRestore = false;
+window.alert = message => alerts.push(message);
+Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => { clipboard.push(text); }}});
+// Capture the real print document and suppress the OS print dialog in this fixture.
+const createElement = document.createElement.bind(document);
+document.createElement = (...args) => {
+    const element = createElement(...args);
+    if (args[0] === 'iframe') element.addEventListener('load', () => {
+        element.contentWindow.print = () => prints.push(element.srcdoc);
+    }, {once:true});
+    return element;
+};
+const snapshot = {id:7, title:'Travel.Restored target', content:'<p>Restored target body</p>', tags:['restored'],
+    note_updated_at:'2026-11-30 10:00:00', created_at:'2026-12-01 10:00:00'};
+window.fetch = async (value, options = {}) => {
+    const url = new URL(value, location.href);
+    const body = options.body ? JSON.parse(options.body) : null;
+    requests.push({url, body});
+    if (body?.set_pinned) {
+        const {hash_id, is_pinned} = body.set_pinned;
+        if (delayPin) await new Promise(resolve => { finishPin = resolve; });
+        const note = {...notes.get(hash_id), is_pinned, version:notes.get(hash_id).version + 1};
+        notes.set(hash_id, note);
+        return Response.json(note);
+    }
+    if (body?.set_sharing) {
+        const {hash_id, action} = body.set_sharing;
+        const note = {...notes.get(hash_id), is_published:action === 'disable' ? 0 : 1,
+            public_token:action === 'disable' ? null : 'public-' + hash_id};
+        notes.set(hash_id, note);
+        return Response.json(note);
+    }
+    if (body && 'set_public_default' in body) return Response.json({public_default_hash_id:body.set_public_default});
+    if (body?.restore_version) {
+        if (failRestore) return Response.json({error:'Version conflict'}, {status:409});
+        const {hash_id, expected_version, version_id} = body.restore_version;
+        check(version_id === snapshot.id && expected_version === notes.get(hash_id).version, 'Restore uses clicked note version');
+        if (delayRestore) await new Promise(resolve => { finishRestore = resolve; });
+        const note = {...notes.get(hash_id), title:snapshot.title, content:snapshot.content, tags:snapshot.tags, version:expected_version + 1};
+        notes.set(hash_id, note);
+        return Response.json(note);
+    }
+    if (body) throw Error('Unexpected write: ' + JSON.stringify(body));
+    if (url.searchParams.get('view') === 'history') {
+        check(url.searchParams.get('hash_id') === 'target', 'History reads target the clicked note');
+        return Response.json(url.searchParams.has('version_id') ? snapshot : {versions:[snapshot]});
+    }
+    if (url.searchParams.get('view') === 'tags') return Response.json({tags:[]});
+    if (url.searchParams.get('view') === 'list') return Response.json({notes:[...notes.values()]});
+    if (url.searchParams.has('id')) {
+        if (failRead) return Response.json({error:'Read failed'}, {status:500});
+        return Response.json(notes.get(url.searchParams.get('id')));
+    }
+    throw Error('Unexpected request: ' + value);
+};
+function add(hash_id, title, content) {
+    const note = {hash_id, title, content, tags:['saved tag'], is_pinned:0, is_published:0, version:1,
+        updated_at:'2026-12-01T10:00:00Z'};
+    notes.set(hash_id, note);
+    state.notes.push({...note});
+    return note;
+}
+function context(id = 'target') {
+    const row = $(`[data-note-id="${id}"]`);
+    row.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:innerWidth-1, clientY:innerHeight-1}));
+}
+function action(label) {
+    context();
+    const button = [...document.querySelectorAll('.note-context-menu button')].find(item => item.textContent === label);
+    check(button && !button.disabled, label + ' is available');
+    button.click();
+}
+const storageKey = 'notes2.folderState';
+const stored = localStorage.getItem(storageKey);
+try {
+    localStorage.removeItem(storageKey);
+    const open = add('open', 'Work.Open note', '<p>Saved open body</p>');
+    add('target', 'Travel.Target note', '<p>Saved target body</p>');
+    activateNote(open);
+    state.hasUnsavedChanges = true;
+    state.currentTags = ['unsaved tag'];
+    $('#noteTitle').value = 'Unsaved title';
+    $('#noteContent').innerHTML = '<p>Unsaved open body</p>';
+    const timer = state.autoSaveTimer = setTimeout(() => {}, 60000);
+    const identity = state.activeNoteEpoch;
+    const unrelatedSave = state.saveQueue.runnerPromise = new Promise(() => {});
+    function unchanged() {
+        check(state.currentNote?.hash_id === 'open' && state.activeNoteEpoch === identity, 'Open note and identity preserved');
+        check(state.hasUnsavedChanges && state.autoSaveTimer === timer && saves === 0, 'Draft and autosave preserved without saving another note');
+        check($('#noteTitle').value === 'Unsaved title' && $('#noteContent').innerHTML === '<p>Unsaved open body</p>', 'Unsaved title and content preserved');
+        check(state.currentTags.join() === 'unsaved tag' && state.savedContent === open.content && state.originalVersion === 1, 'Tags and saved baseline preserved');
+        check(state.saveQueue.runnerPromise === unrelatedSave, 'Unrelated in-flight save left alone');
+    }
+    initNotes({saveNote:async () => { saves++; return false; }, noteActions:{
+        share:manageNoteSharing, copyEditLink:copyNoteEditorLink, exportPdf:exportNotePdf, history:openNoteHistory
+    }});
+    initNoteHistory();
+    for (const view of ['all', 'groups']) {
+        state.listView = view;
+        renderNotesList();
+        context();
+        check($('.note-context-menu').querySelectorAll('button:enabled').length === 7, 'All seven actions in ' + view);
+        const rect = $('.note-context-menu').getBoundingClientRect();
+        check(rect.right <= innerWidth && rect.bottom <= innerHeight, 'Expanded menu fits viewport');
+        check($('.note-context-menu').querySelectorAll('[role="separator"]').length === 3, 'Action groups separated');
+        document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+    }
+    delayPin = true;
+    action('Pin');
+    await waitFor(() => finishPin);
+    check(getPendingMetadataUpdate('target'), 'Pin serializes target metadata');
+    unchanged();
+    finishPin();
+    await waitFor(() => state.notes.find(note => note.hash_id === 'target')?.is_pinned === 1);
+    check(requests.find(request => request.body?.set_pinned)?.body.set_pinned.hash_id === 'target', 'Pin targets clicked note');
+    unchanged();
+    delayPin = false;
+    action('Unpin');
+    await waitFor(() => state.notes.find(note => note.hash_id === 'target')?.is_pinned === 0);
+    unchanged();
+
+    action('Link');
+    await waitFor(() => $('#modalOverlay').getAttribute('aria-hidden') === 'false');
+    check(new URL(clipboard.at(-1)).searchParams.get('note') === 'target', 'Copied edit link targets clicked note');
+    $('#modalCancelBtn').click();
+    unchanged();
+
+    action('Sharing…');
+    await waitFor(() => $('#modalOverlay').getAttribute('aria-hidden') === 'false');
+    $('#modalConfirmBtn').click();
+    await waitFor(() => state.notes.find(note => note.hash_id === 'target')?.is_published === 1);
+    await waitFor(() => !$('#modalCancelBtn').disabled);
+    check(requests.find(request => request.body?.set_sharing)?.body.set_sharing.hash_id === 'target', 'Sharing targets clicked note');
+    const defaultButton = [...document.querySelectorAll('.sharing-dialog button')].find(button => button.textContent.includes('Make Default'));
+    check(defaultButton, 'Default Published action retained');
+    defaultButton.click();
+    await waitFor(() => state.publicDefaultHashId === 'target');
+    await waitFor(() => !$('#modalCancelBtn').disabled);
+    $('#modalCancelBtn').click();
+    unchanged();
+
+    action('Export PDF…');
+    await waitFor(() => prints.length === 1);
+    check(prints[0].includes('Saved target body') && !prints[0].includes('Unsaved open body'), 'PDF uses clicked note saved content');
+    unchanged();
+    await exportNotePdf('open');
+    await waitFor(() => prints.length === 2);
+    check(prints[1].includes('Unsaved open body') && prints[1].includes('Unsaved title'), 'Open-note PDF retains draft export behavior');
+    unchanged();
+
+    action('Version history…');
+    await waitFor(() => !$('#noteHistoryRestore').disabled);
+    check($('#noteHistoryTitle').textContent.includes('Travel.Target note') && $('#noteHistoryPreviewTitle').textContent === snapshot.title, 'History identifies target and previews its version');
+    $('#noteHistoryRestore').click();
+    check(!$('#noteHistoryConfirmation').hidden && !requests.some(request => request.body?.restore_version), 'Restore requires confirmation');
+    failRestore = true;
+    $('#noteHistoryRestore').click();
+    await waitFor(() => $('#noteHistoryStatus').textContent === 'Version conflict');
+    check($('#noteHistoryDialog').open && $('#noteHistoryRestore').disabled, 'Restore conflict requires reopening history');
+    unchanged();
+    const closed = new Promise(resolve => $('#noteHistoryDialog').addEventListener('close', resolve, {once:true}));
+    $('#noteHistoryClose').click();
+    await closed;
+    failRestore = false;
+    action('Version history…');
+    await waitFor(() => !$('#noteHistoryRestore').disabled);
+    $('#noteHistoryRestore').click();
+    $('#noteHistoryRestore').click();
+    await waitFor(() => !$('#noteHistoryDialog').open);
+    check(state.notes.find(note => note.hash_id === 'target')?.title === snapshot.title, 'Background restore updates target list entry');
+    unchanged();
+
+    const beforeAlerts = alerts.length;
+    failRead = true;
+    action('Export PDF…');
+    await waitFor(() => alerts.length > beforeAlerts);
+    check(prints.length === 2, 'Read failure reports error without exporting another note');
+    unchanged();
+    failRead = false;
+    clearTimeout(timer);
+    state.saveQueue.runnerPromise = null;
+    resetDraftState();
+    state.hasUnsavedChanges = true;
+    state.newNoteHashId = 'new-draft';
+    state.currentTags = ['draft tag'];
+    state.isHtmlMode = true;
+    state.htmlModeRawHtml = '<p>New draft content</p>';
+    $('#noteTitle').value = 'New unsaved draft';
+    $('#noteContentHtml').value = '<p>New draft content</p>';
+    const copying = copyNoteEditorLink('target');
+    await waitFor(() => $('#modalOverlay').getAttribute('aria-hidden') === 'false');
+    $('#modalCancelBtn').click();
+    await copying;
+    check(!state.currentNote && state.newNoteHashId === 'new-draft' && state.hasUnsavedChanges
+        && state.isHtmlMode && state.htmlModeRawHtml === $('#noteContentHtml').value
+        && $('#noteTitle').value === 'New unsaved draft' && state.currentTags.join() === 'draft tag', 'Actions preserve a new draft in HTML mode');
+
+    // A selection started during a restore must wait for the restored payload.
+    state.hasUnsavedChanges = false;
+    state.isHtmlMode = false;
+    activateNote(open);
+    delayRestore = true;
+    action('Version history…');
+    await waitFor(() => !$('#noteHistoryRestore').disabled);
+    $('#noteHistoryRestore').click();
+    $('#noteHistoryRestore').click();
+    await waitFor(() => finishRestore);
+    const selecting = selectNote('target');
+    await tick();
+    check(state.currentNote.hash_id === 'open' && state.pendingNoteHashId === 'target', 'Selection waits for pending restore');
+    finishRestore();
+    await selecting;
+    check(state.currentNote.hash_id === 'target' && state.currentNote.content === snapshot.content, 'Selection receives restored note');
+    $('#result').textContent = 'PASS';
+} catch (error) {
+    $('#result').textContent = error.stack;
+} finally {
+    clearTimeout(state.autoSaveTimer);
+    state.saveQueue.runnerPromise = null;
+    if (stored === null) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, stored);
+}
+</script>

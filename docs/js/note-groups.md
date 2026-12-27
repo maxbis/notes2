@@ -11,6 +11,7 @@ Document how note titles encode a three-level name with `.` separators, how the 
 - Title autocomplete: `/Users/maxbisschop/dev/www/notes2/public/js/group-autocomplete.js`
 - Drag, drop, and move menu: `/Users/maxbisschop/dev/www/notes2/public/js/note-moves.js`
 - Desktop group rename menu: `/Users/maxbisschop/dev/www/notes2/public/js/note-rename.js`
+- Shared folder and note context menus: `/Users/maxbisschop/dev/www/notes2/public/js/list-context-menu.js`
 - Shared PHP title split and rename: `/Users/maxbisschop/dev/www/notes2/api/note_groups.php`
 - Collection-wide group prefixes: `/Users/maxbisschop/dev/www/notes2/api/handlers/get.php`
 - External group prefixing: `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
@@ -64,6 +65,9 @@ Document how note titles encode a three-level name with `.` separators, how the 
 
 6. Moves rewrite the title and leave content unchanged.
    - Drag-and-drop works in Groups view on a fine pointer. The **•••** menu works on every layout.
+   - On desktop, right-click a note in Groups or All notes view and choose **Move to…** to open the same searchable folder picker. It includes subgroups and `Other`, disables the current destination, and supports the same Undo action.
+   - Note and folder context menus share styling and keyboard navigation. Escape, an outside click, scrolling, or resizing dismisses the menu.
+   - The note context menu also offers **Pin / Unpin**, **Sharing…**, **Link**, **Export PDF…**, **Version history…**, and **Delete…**. Each action targets the clicked note without selecting it. The existing inspector Actions section stays available.
    - `movedTitle()` keeps the current display title and replaces the group path.
    - Moving to `Other` stores the plain display title when that title contains no `.`.
    - When the destination is a top-level group and the display title still contains `.`, the rewritten title uses `..` so the dots stay in the title. Moving `ROC.React.Lesson 1.2` to `Travel` stores `Travel..Lesson 1.2`.

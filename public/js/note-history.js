@@ -1,12 +1,17 @@
 import state from './state.js';
-import { getNoteHistory, restoreNoteVersion } from './api.js';
+import { getNoteHistory } from './api.js';
 import { saveNote } from './save.js';
-import { applyHistoryRestore, getPendingMetadataUpdate, refreshCurrentNote } from './notes.js';
+import { getNoteForAction, getPendingMetadataUpdate, refreshCurrentNote, restoreNoteHistoryVersion } from './notes.js';
 import { isMobileLayout } from './utils.js';
 import { buildHistoryPreviewDocument } from './history-preview.js';
 
 const byId = id => document.getElementById(id);
 const dateLabel = value => new Date(value.replace(' ', 'T')).toLocaleString();
+let openHistory = null;
+
+export function openNoteHistory(hashId, trigger = document.activeElement) {
+    return openHistory?.(hashId, trigger);
+}
 
 export function initNoteHistory() {
     const dialog = byId('noteHistoryDialog');
@@ -58,20 +63,30 @@ export function initNoteHistory() {
         }
     };
 
-    const open = async event => {
-        if (isMobileLayout() || loading || dialog.open || !state.currentNote || state.pendingNoteHashId) return;
+    const open = async (openingHashId, source) => {
+        if (isMobileLayout() || loading || dialog.open || !openingHashId) return;
+        const editing = state.currentNote?.hash_id === openingHashId;
+        if (editing && state.pendingNoteHashId) return;
         loading = true;
-        trigger = event.currentTarget;
-        const openingHashId = state.currentNote.hash_id;
+        trigger = source;
         try {
-            // Flush the current draft before making the background editor inert.
-            const pending = getPendingMetadataUpdate(openingHashId);
-            if (pending) await pending;
-            if (!await saveNote(false) || state.hasUnsavedChanges || state.currentNote?.hash_id !== openingHashId || state.pendingNoteHashId) return;
-            await refreshCurrentNote();
-            if (state.hasUnsavedChanges || state.currentNote?.hash_id !== openingHashId || state.pendingNoteHashId || isMobileLayout()) return;
+            let note;
+            if (editing) {
+                // Flush only this note's draft before making the editor inert.
+                const pending = getPendingMetadataUpdate(openingHashId);
+                if (pending) await pending;
+                if (!await saveNote(false) || state.hasUnsavedChanges || state.currentNote?.hash_id !== openingHashId || state.pendingNoteHashId) return;
+                await refreshCurrentNote();
+                if (state.hasUnsavedChanges || state.currentNote?.hash_id !== openingHashId || state.pendingNoteHashId) return;
+                note = state.currentNote;
+            } else {
+                note = await getNoteForAction(openingHashId);
+            }
+            if (!note || isMobileLayout()) return;
             hashId = openingHashId;
-            expectedVersion = Number(state.originalVersion);
+            expectedVersion = Number(note.version);
+            const heading = byId('noteHistoryTitle');
+            if (heading) heading.textContent = `Version history — ${note.title || 'Untitled'}`;
             needsReload = false;
             clearPreview();
             list.replaceChildren();
@@ -122,8 +137,7 @@ export function initNoteHistory() {
         list.querySelectorAll('button').forEach(button => { button.disabled = true; });
         status.textContent = 'Restoring version…';
         try {
-            const note = await restoreNoteVersion(hashId, selectedId, expectedVersion);
-            applyHistoryRestore(note, hashId);
+            await restoreNoteHistoryVersion(hashId, selectedId, expectedVersion);
             dialog.close();
         } catch (error) {
             status.textContent = error.message || 'Could not restore this version.';
@@ -146,9 +160,12 @@ export function initNoteHistory() {
     dialog.addEventListener('close', () => {
         controller?.abort();
         clearPreview();
-        trigger?.focus();
+        if (trigger?.isConnected) trigger.focus();
     });
     // Keep application shortcuts from acting on the inert editor behind the dialog.
     document.addEventListener('keydown', event => { if (dialog.open) event.stopPropagation(); }, true);
-    document.querySelectorAll('[data-note-history]').forEach(button => button.addEventListener('click', open));
+    openHistory = open;
+    document.querySelectorAll('[data-note-history]').forEach(button => button.addEventListener('click', event => {
+        void open(state.currentNote?.hash_id, event.currentTarget);
+    }));
 }

@@ -3,7 +3,7 @@ import state, { AUTO_SAVE_DELAY_MS, markDraftChanged, retainDraftIdentity, captu
     isCurrentDraft, applySavedNote, queueSave, takeQueuedSave, takeSaveWaiters, reconcileReplayedDraft } from './state.js';
 import { ApiError, createNote, updateNote } from './api.js';
 import { readDraft, draftChanged } from './draft.js';
-import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
+import { updateUnsavedIndicator, beginNoteSave } from './indicators.js';
 import { updateTagsAfterSave, renderTagEditor } from './tags.js';
 import { renderInspector, renderSaveStatus } from './inspector.js';
 import { getPendingMetadataUpdate, updatePinButtons } from './notes.js';
@@ -17,9 +17,6 @@ function checkDraft(draft) {
     if (!state.hasUnsavedChanges) {
         clearTimeout(state.autoSaveTimer);
         state.autoSaveTimer = null;
-        const lastSaved = document.getElementById('lastSaved');
-        if (state.currentNote?.updated_at) updateLastSavedTime(new Date(state.currentNote.updated_at));
-        else if (lastSaved) lastSaved.textContent = '';
     }
     updateUnsavedIndicator();
     renderInspector(draft);
@@ -154,6 +151,8 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
         originalVersion: state.originalVersion
     });
 
+    const finishSaving = beginNoteSave();
+    renderSaveStatus();
     try {
         const hashId = existingHashId || getNewNoteHashId();
         const identity = captureDraftIdentity();
@@ -212,9 +211,8 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
             state.autoSaveTimer = null;
         }
 
-        // Update last saved timestamp
+        // The accepted state supplies the shared footer timestamp.
         const savedAt = new Date(savedNote.updated_at);
-        updateLastSavedTime(savedAt);
         if (editedDuringSave || replayedDraft) {
             const latestDraft = readDraft();
             if (replayedDraft) latestDraft.title ||= 'Untitled';
@@ -249,6 +247,9 @@ async function performSave(showFeedback = true, forceOverwrite = false) {
         });
         alert(error instanceof ApiError ? 'Error saving note: ' + error.message : 'Error saving note. Please try again.');
         return false;
+    } finally {
+        finishSaving();
+        renderSaveStatus();
     }
 }
 
@@ -282,6 +283,8 @@ export async function saveBeforeUnload(event) {
     };
 
     const identity = captureDraftIdentity();
+    const finishSaving = beginNoteSave();
+    renderSaveStatus();
     state.unloadSavePromise = (async () => {
         try {
             const write = note ? updateNote : createNote;
@@ -296,7 +299,6 @@ export async function saveBeforeUnload(event) {
             if (!applySavedNote(data, identity, revision)) return;
             updateTagsAfterSave(data, false, previousTags);
             updatePinButtons(data);
-            updateLastSavedTime(new Date(data.updated_at));
             if (revision !== state.editRevision) {
                 checkDraft(readDraft());
             } else {
@@ -310,6 +312,8 @@ export async function saveBeforeUnload(event) {
             console.error('[SAVE UNLOAD EXCEPTION] Error during unload save', error);
         } finally {
             state.unloadSavePromise = null;
+            finishSaving();
+            renderSaveStatus();
         }
     })();
     return state.unloadSavePromise;

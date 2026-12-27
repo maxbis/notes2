@@ -19,15 +19,15 @@ The server uses the same defaults when the constants are absent. Both must be po
 
 ## Desktop interface
 
-On wide desktops, **Version history** appears in the inspector's Actions section. Below the inspector breakpoint, **History** appears among the editor footer actions. Mobile has no history entry point, but edits made on any device are protected by the server's checkpoint rules.
+On wide desktops, **Version history** appears in the inspector's Actions section. Below the inspector breakpoint, **History** appears among the editor footer actions. Desktop users can also right-click a note in Groups or All notes view and choose **Version history…**. Mobile has no history entry point, but edits made on any device are protected by the server's checkpoint rules.
 
-Opening history first saves pending edits and reloads the current note. The modal dialog makes the background editor inert. It lists versions newest first, labelled by the preserved state's last-updated time. Selecting a version shows its title, tags and read-only HTML in a sandboxed iframe. The status line distinguishes the note's original save time from checkpoint creation time. Browsing does not replace the editor contents.
+Opening history for the open note first saves pending edits and reloads it. Opening history for another note loads its saved payload without selecting it, saving another note, or modifying the open draft. The modal dialog names the target and makes the background editor inert. It lists versions newest first, labelled by the preserved state's last-updated time. Selecting a version shows its title, tags and read-only HTML in a sandboxed iframe. The status line distinguishes the note's original save time from checkpoint creation time. Browsing does not replace the editor contents.
 
 The iframe uses the shared Warm Paper theme and note content stylesheet so todo checkboxes, completion labels, headings and list spacing match the note. Its sandbox and content security policy continue to block scripts; todo items in the preview cannot be toggled. The `tests/history-preview.html` browser fixture checks these rendering rules.
 
 Restoring requires a second confirmation click. The server checks `expected_version`, locks the note, reads the selected snapshot, and **always saves the current state first**, even within the hour. It then replaces title, content and tags, regenerates the preview, and increments the live conflict-detection version. Pin, publication and public-token settings are retained. The safety checkpoint counts toward the five-entry limit and allows a restore to be undone through History. The chosen snapshot may itself be pruned if it was the oldest; it is read before pruning.
 
-A concurrent edit or deleted/pruned target rejects the restore. Close and reopen history to reload the current note before retrying. All checkpoint, pruning, note and tag writes share one transaction and roll back together on failure. Deleting a note cascades its history; this feature does not recover deleted notes.
+A concurrent edit or deleted/pruned target rejects the restore. Close and reopen history to reload the target note before retrying. Restoring another note updates its list entry and preserves the open editor. Selection of the target waits for any restore in flight. All checkpoint, pruning, note and tag writes share one transaction and roll back together on failure. Deleting a note cascades its history; this feature does not recover deleted notes.
 
 ## Authenticated editor API
 

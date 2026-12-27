@@ -1,6 +1,7 @@
 import state from './state.js';
 import { renameGroup } from './api.js';
 import { isMobileLayout } from './utils.js';
+import { openListContextMenu } from './list-context-menu.js';
 import {
     groupSegmentName,
     renamedGroupPath,
@@ -13,41 +14,10 @@ function desktopRenameEnabled() {
         && matchMedia('(pointer: fine)').matches;
 }
 
-function closeMenu(menu) {
-    menu?.remove();
-}
-
 function openRenameMenu(header, path, point, onRename) {
-    document.querySelector('.group-rename-menu')?.remove();
-    const menu = document.createElement('div');
-    menu.className = 'group-rename-menu';
-    menu.setAttribute('role', 'menu');
-    const item = document.createElement('button');
-    item.type = 'button';
-    item.setAttribute('role', 'menuitem');
-    item.textContent = 'Rename';
-    item.onclick = () => {
-        closeMenu(menu);
-        onRename(path, header);
-    };
-    menu.append(item);
-    document.body.append(menu);
-
-    const left = Math.min(point.x, window.innerWidth - menu.offsetWidth - 8);
-    const top = Math.min(point.y, window.innerHeight - menu.offsetHeight - 8);
-    menu.style.left = Math.max(8, left) + 'px';
-    menu.style.top = Math.max(8, top) + 'px';
-    item.focus();
-
-    const dismiss = event => {
-        if (event.type === 'keydown' && event.key !== 'Escape') return;
-        if (event.type === 'pointerdown' && menu.contains(event.target)) return;
-        closeMenu(menu);
-        document.removeEventListener('pointerdown', dismiss, true);
-        document.removeEventListener('keydown', dismiss, true);
-    };
-    document.addEventListener('pointerdown', dismiss, true);
-    document.addEventListener('keydown', dismiss, true);
+    openListContextMenu('group-rename-menu', point, [
+        { label: 'Rename', action: () => onRename(path, header) }
+    ]);
 }
 
 function askRename(path) {

@@ -5,11 +5,11 @@ import { initGroupRename } from './note-rename.js';
 import state, { AUTO_SAVE_DELAY_MS, activateNote, resetDraftState, beginNoteSelection, finishNoteSelection,
     applyNotesList, applyNotesPage, beginSearch, resetSearchState, updateNoteSummary,
     applyNoteMetadata, applyPinState, applyGroupRename, removeNote } from './state.js';
-import { ApiError, deleteNote as requestDeleteNote, getNote, getNoteVersion, listNotes, moveNote, setPinned } from './api.js';
+import { ApiError, deleteNote as requestDeleteNote, getNote, getNoteVersion, listNotes, moveNote, setPinned, restoreNoteVersion } from './api.js';
 import { setViewMode } from './view-mode.js';
 import { setEditorHtml, setHtmlMode } from './editor.js';
 import { escapeHtml, formatDate, isMobileLayout } from './utils.js';
-import { updateUnsavedIndicator, updateLastSavedTime } from './indicators.js';
+import { updateUnsavedIndicator, updateNoteStatus } from './indicators.js';
 import { showDeleteConfirmDialog } from './modals.js';
 import { getActiveTagFilters, refreshAvailableTags, setCurrentTags } from './tags.js';
 import { renderInspector } from './inspector.js';
@@ -46,6 +46,30 @@ const pendingMetadataUpdates = new Map();
 
 export function getPendingMetadataUpdate(hashId) {
     return pendingMetadataUpdates.get(hashId);
+}
+
+// Fetch another note without selecting it or touching the editor's draft/timers.
+// Actions on the open note retain the normal save and identity safeguards.
+export async function getNoteForAction(hashId) {
+    const pending = getPendingMetadataUpdate(hashId);
+    if (pending) await pending;
+    if (state.currentNote?.hash_id === hashId) {
+        const identity = state.activeNoteEpoch;
+        if (state.pendingNoteHashId) return null;
+        if (state.hasUnsavedChanges || state.saveQueue.runnerPromise) {
+            if (!await saveNote(false)) return null;
+        }
+        if (identity !== state.activeNoteEpoch || state.currentNote?.hash_id !== hashId
+            || state.hasUnsavedChanges || state.pendingNoteHashId) return null;
+        return state.currentNote;
+    }
+    if (!state.notes.some(note => note.hash_id === hashId)
+        && !state.searchResults?.some(note => note.hash_id === hashId)) return null;
+    const note = await getNote(hashId);
+    if (note?.hash_id !== hashId) throw new Error('Invalid note response');
+    // A user may have selected this note while the read was in flight.
+    if (state.currentNote?.hash_id === hashId) return getNoteForAction(hashId);
+    return note;
 }
 
 export function updatePinButtons(note = null) {
@@ -228,7 +252,11 @@ export function initNotes(deps) {
     saveNote = deps.saveNote;
     hideNotesSidebarForEditing = deps.hideNotesSidebarForEditing;
     showModal = deps.showModal;
-    initNoteMoves(renameNote);
+    initNoteMoves(renameNote, {
+        ...deps.noteActions,
+        togglePin: togglePinnedForNote,
+        deleteNote: deleteNoteById
+    });
     initGroupRename({
         showModal: (...args) => showModal?.(...args),
         prepareRename: prepareGroupRename,
@@ -264,9 +292,7 @@ async function finishGroupRename(fromPath, toPath, notes) {
     if (result === 'applied') {
         const input = document.getElementById('noteTitle');
         if (input.value.trim() === previousSavedTitle) input.value = state.savedTitle;
-        const updatedAt = new Date(state.currentNote.updated_at);
-        document.getElementById('noteMeta').textContent = `Last updated: ${updatedAt.toLocaleString()}`;
-        if (!state.hasUnsavedChanges) updateLastSavedTime(updatedAt);
+        updateNoteStatus();
         renderInspector();
     } else if (result === 'stale') showStaleBanner();
     if (hasServerFilters()) await refreshNotesView();
@@ -648,22 +674,46 @@ function displayLoadedNote(note, highlightTerm) {
     updateUnsavedIndicator();
     updatePinButtons(normalizedNote);
 
-    const updatedAt = new Date(normalizedNote.updated_at);
-    document.getElementById('noteMeta').textContent =
-        `Last updated: ${updatedAt.toLocaleString()}`;
-    updateLastSavedTime(updatedAt);
+    updateNoteStatus();
     renderInspector();
     return true;
 }
 
 export function applyHistoryRestore(note, hashId) {
-    if (state.currentNote?.hash_id !== hashId || state.hasUnsavedChanges) return false;
-    const applied = displayLoadedNote(note);
-    if (applied) {
-        void refreshAvailableTags();
-        refreshNotesView();
+    updateNoteSummary(note);
+    if (state.currentNote?.hash_id === hashId) {
+        if (state.hasUnsavedChanges) {
+            showStaleBanner();
+        } else {
+            displayLoadedNote(note);
+        }
     }
-    return applied;
+    void refreshAvailableTags();
+    refreshNotesView();
+    return true;
+}
+
+export async function restoreNoteHistoryVersion(hashId, versionId, expectedVersion) {
+    const previous = getPendingMetadataUpdate(hashId);
+    if (previous) await previous;
+    if (state.currentNote?.hash_id === hashId && (state.hasUnsavedChanges || state.pendingNoteHashId)) {
+        throw new Error('Finish saving this note before restoring a version.');
+    }
+    const pending = (async () => {
+        const note = await restoreNoteVersion(hashId, versionId, expectedVersion);
+        if (note?.hash_id !== hashId || Number(note.version) !== expectedVersion + 1) {
+            throw new Error('Unexpected restore response. Reopen history to check the note.');
+        }
+        applyHistoryRestore(note, hashId);
+        return note;
+    })();
+    const settled = pending.catch(() => {});
+    pendingMetadataUpdates.set(hashId, settled);
+    try {
+        return await pending;
+    } finally {
+        if (pendingMetadataUpdates.get(hashId) === settled) pendingMetadataUpdates.delete(hashId);
+    }
 }
 
 export async function selectNote(hashId, { highlightTerm = '' } = {}) {
@@ -775,9 +825,7 @@ async function persistTitle(note, title, version) {
         const input = document.getElementById('noteTitle');
         // Keep edits typed while the move request was in flight.
         if (input.value.trim() === previousSavedTitle) input.value = title;
-        const date = new Date(fields.updated_at);
-        document.getElementById('noteMeta').textContent = 'Last updated: ' + date.toLocaleString();
-        if (!state.hasUnsavedChanges) updateLastSavedTime(date);
+        updateNoteStatus();
         renderInspector();
     }
     refreshNotesView();
@@ -808,6 +856,24 @@ export async function togglePinnedForCurrentNote() {
     }
 }
 
+export async function togglePinnedForNote(hashId) {
+    if (state.currentNote?.hash_id === hashId) return togglePinnedForCurrentNote();
+    try {
+        const note = await getNoteForAction(hashId);
+        if (!note || getPendingMetadataUpdate(hashId)) return;
+        const pending = updatePinnedNote(hashId, normalizePinnedFlag(note) ? 0 : 1);
+        const settled = pending.catch(() => {});
+        pendingMetadataUpdates.set(hashId, settled);
+        try {
+            await pending;
+        } finally {
+            if (pendingMetadataUpdates.get(hashId) === settled) pendingMetadataUpdates.delete(hashId);
+        }
+    } catch (error) {
+        alert('Error updating pin state: ' + error.message);
+    }
+}
+
 async function updatePinnedNote(hashId, isPinned) {
     try {
         const updatedNote = await setPinned(hashId, isPinned);
@@ -816,13 +882,10 @@ async function updatePinnedNote(hashId, isPinned) {
             throw new Error('Invalid pin response');
         }
 
-        const pinFields = { is_pinned: normalizePinnedFlag(updatedNote), updated_at: updatedNote.updated_at, version };
         const pinResult = applyPinState(updatedNote);
         if (pinResult !== 'unrelated') {
             if (pinResult === 'applied') {
-                const updatedAt = new Date(pinFields.updated_at);
-                document.getElementById('noteMeta').textContent = `Last updated: ${updatedAt.toLocaleString()}`;
-                if (!state.hasUnsavedChanges) updateLastSavedTime(updatedAt);
+                updateNoteStatus();
             } else {
                 showStaleBanner();
             }
@@ -854,8 +917,6 @@ export async function createNewNote() {
     if (state.isHtmlMode) setHtmlMode(false);
     setEditorHtml(DEFAULT_NEW_NOTE_CONTENT);
     setCurrentTags([]);
-    document.getElementById('noteMeta').textContent = '';
-    document.getElementById('lastSaved').textContent = '';
 
     updatePinButtons(null);
     hideStaleBanner();
@@ -894,12 +955,34 @@ function clearDeletedNote(reset = true) {
     document.getElementById('noteTitle').value = '';
     setEditorHtml('');
     setCurrentTags([]);
-    document.getElementById('noteMeta').textContent = '';
-    document.getElementById('lastSaved').textContent = '';
 
     syncCurrentNoteToUrl('');
     updateUnsavedIndicator();
     renderInspector();
+}
+
+// A context-menu deletion must never select the target or reset another draft.
+export async function deleteNoteById(hashId) {
+    if (state.currentNote?.hash_id === hashId) return deleteNote();
+    const note = state.searchResults?.find(item => item.hash_id === hashId)
+        || state.notes.find(item => item.hash_id === hashId);
+    if (!note) return;
+    const identity = state.activeNoteEpoch;
+    if (!await showDeleteConfirmDialog(false, note.title)) return;
+    try {
+        const metadata = getPendingMetadataUpdate(hashId);
+        if (metadata) await metadata;
+        // If the editor switched while confirming, leave its new state alone.
+        if (identity !== state.activeNoteEpoch || state.currentNote?.hash_id === hashId) return;
+        await deleteStoredNote(note);
+    } catch (error) {
+        reportDeleteError(error);
+    }
+}
+
+function reportDeleteError(error) {
+    console.error('Error deleting note:', error);
+    alert(error instanceof ApiError ? 'Error deleting note: ' + error.message : 'Error deleting note. Please try again.');
 }
 
 export async function deleteNote() {
@@ -919,7 +1002,7 @@ export async function deleteNote() {
     };
 
     const confirmedIdentity = state.activeNoteEpoch;
-    const confirmed = await showDeleteConfirmDialog(isUnsavedDraft);
+    const confirmed = await showDeleteConfirmDialog(isUnsavedDraft, state.currentNote?.title ?? null);
     if (!confirmed) {
         resumeAutoSave();
         return;
@@ -955,36 +1038,49 @@ export async function deleteNote() {
     }
 
     try {
-        const result = await requestDeleteNote(noteToDelete.hash_id);
+        await deleteStoredNote(noteToDelete);
+    } catch (error) {
+        reportDeleteError(error);
+        resumeAutoSave();
+    }
+}
 
+// Both entry points use the same API and list reconciliation. Register the write
+// so a concurrent selection waits until the note has been removed from state.
+async function deleteStoredNote(noteToDelete) {
+    const pending = requestDeleteNote(noteToDelete.hash_id);
+    const settled = pending.catch(() => {});
+    pendingMetadataUpdates.set(noteToDelete.hash_id, settled);
+    try {
+        const result = await pending;
         resetPageRequest();
         if (state.currentNote?.hash_id === noteToDelete.hash_id
             || (!state.currentNote && state.newNoteHashId === noteToDelete.hash_id)) cancelDraftTimers();
         const wasActive = removeNote(noteToDelete.hash_id, result.public_default_hash_id ?? null);
+        if (noteToDelete.tags?.length) void refreshAvailableTags();
         if (!wasActive) {
-            renderNotesList(currentSearchTerm());
+            if (hasServerFilters()) await refreshNotesView();
+            else renderNotesList(currentSearchTerm());
             return;
         }
         clearDeletedNote(false);
-        
-        if (noteToDelete.tags?.length) void refreshAvailableTags();
         if (hasServerFilters()) {
             await refreshNotesView();
         } else {
             renderNotesList(currentSearchTerm());
         }
-        
-        // Select first note if available
+
+        // Select first note if available.
         const firstVisibleNote = hasServerFilters()
             ? state.searchResults?.[0]
             : state.notes[0];
         if (firstVisibleNote) {
             selectNote(firstVisibleNote.hash_id);
         }
-    } catch (error) {
-        console.error('Error deleting note:', error);
-        alert(error instanceof ApiError ? 'Error deleting note: ' + error.message : 'Error deleting note. Please try again.');
-        resumeAutoSave();
+    } finally {
+        if (pendingMetadataUpdates.get(noteToDelete.hash_id) === settled) {
+            pendingMetadataUpdates.delete(noteToDelete.hash_id);
+        }
     }
 }
 

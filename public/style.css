@@ -1813,15 +1813,39 @@ body.global-search-open {
 }
 
 .editor-footer {
-    padding: 1rem 1.5rem;
+    padding: 0.35rem 1rem;
     border-top: 1px solid var(--wp-border-subtle);
     font-size: 0.85rem;
     color: var(--wp-text-secondary);
     display: flex;
     justify-content: space-between;
     align-items: center;
-    opacity: 0.58;
+    gap: 0.75rem;
+    flex-shrink: 0;
+    opacity: 0.30;
     transition: opacity 0.15s ease;
+}
+
+.editor:not(.public-note) #noteMeta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.editor-footer .editor-actions {
+    flex-shrink: 0;
+    gap: 0.35rem;
+    margin-left: auto;
+}
+
+.wp-theme .editor-footer .editor-actions .wp-button {
+    min-height: 32px;
+    min-width: 0;
+    padding: 5px 9px;
+    font-size: 0.8rem;
+    white-space: nowrap;
 }
 
 .editor-footer:hover,
@@ -2558,9 +2582,9 @@ button {
         transition: none;
     }
 
-    /* Mobile footer: keep it minimal */
+    /* One compact timestamp or save-status label on every layout. */
     #noteMeta {
-        display: none;
+        font-size: 0.7rem;
     }
     .last-saved {
         font-size: 0.68rem;
@@ -3222,10 +3246,12 @@ button {
 }
 .move-toast button { padding: 0.4rem; color: var(--wp-accent-hover); font-weight: 600; flex: none; }
 
-.group-rename-menu {
+.list-context-menu {
     position: fixed;
     z-index: 1400;
     min-width: 9rem;
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
     padding: 6px;
     border: 1px solid var(--wp-border-subtle);
     border-radius: 10px;
@@ -3233,7 +3259,7 @@ button {
     box-shadow: var(--wp-shadow-floating);
 }
 
-.group-rename-menu button {
+.list-context-menu button {
     display: block;
     width: 100%;
     min-height: 38px;
@@ -3247,10 +3273,21 @@ button {
     cursor: pointer;
 }
 
-.group-rename-menu button:hover,
-.group-rename-menu button:focus-visible {
+.list-context-menu button:enabled:hover,
+.list-context-menu button:focus-visible {
     background: var(--wp-accent-soft);
     color: var(--wp-accent-hover);
+}
+
+.list-context-menu button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.list-context-menu-separator {
+    height: 1px;
+    margin: 5px 4px;
+    background: var(--wp-border-subtle);
 }
 
 .rename-menu {

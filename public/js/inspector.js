@@ -1,6 +1,7 @@
 import { normalizePinnedFlag } from './note-summary.js';
 import { visibleNoteContent } from './search-highlights.js';
 import state from './state.js';
+import { isNoteSaving } from './indicators.js';
 import { readDraft } from './draft.js';
 import { getNoteSharingStatus, SHARING_STATUS } from './sharing-state.js';
 
@@ -107,7 +108,8 @@ function renderSharingStatus() {
 
 export function renderSaveStatus() {
     const hasNote = Boolean(state.currentNote);
-    const statusText = state.isIndicatorSaveInProgress
+    const saving = isNoteSaving();
+    const statusText = saving
         ? 'Saving…'
         : state.hasUnsavedChanges
             ? 'Unsaved changes'
@@ -118,9 +120,9 @@ export function renderSaveStatus() {
     const stateEl = document.getElementById('inspectorNoteState');
     if (stateEl) {
         stateEl.textContent = statusText;
-        stateEl.classList.toggle('saved', hasNote && !state.hasUnsavedChanges && !state.isIndicatorSaveInProgress);
-        stateEl.classList.toggle('unsaved', state.hasUnsavedChanges && !state.isIndicatorSaveInProgress);
-        stateEl.classList.toggle('saving', state.isIndicatorSaveInProgress);
+        stateEl.classList.toggle('saved', hasNote && !state.hasUnsavedChanges && !saving);
+        stateEl.classList.toggle('unsaved', state.hasUnsavedChanges && !saving);
+        stateEl.classList.toggle('saving', saving);
     }
 }
 

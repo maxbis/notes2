@@ -12,6 +12,7 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
 - Save queue and conflict handling: `/Users/maxbisschop/dev/www/notes2/public/js/save.js`
 - Shared frontend state: `/Users/maxbisschop/dev/www/notes2/public/js/state.js`
 - App wiring: `/Users/maxbisschop/dev/www/notes2/public/app.js`
+- Shared inspector and context-menu actions: `/Users/maxbisschop/dev/www/notes2/public/js/note-actions.js`
 - Save deep-dive: `/Users/maxbisschop/dev/www/notes2/docs/js/save-behavior.md`
 
 ## Inputs/Outputs
@@ -76,10 +77,21 @@ Document how notes are loaded, selected, created, updated, refreshed, and delete
    - If a newer server version exists and there are no local edits, the app refreshes immediately.
    - If local edits exist, the stale banner is shown instead.
 
-9. Deletion removes the current note.
-   - Delete actions are confirmed before sending the delete request.
-   - Existing saves, metadata writes and unload creates finish before DELETE. An uncertain create is removed by its stable draft ID. Successful removal records a session tombstone and removes both summary entries. A delayed response cannot clear a different active note or resurrect the deleted note.
-   - Selection moves to another available note when possible.
+9. Deletion removes the chosen note.
+   - The editor delete action targets the open note. On desktop, right-clicking a sidebar note and choosing **Delete…** targets that row without selecting it. Confirmation names the target note.
+   - For the open note, existing saves, metadata writes and unload creates finish before DELETE. An uncertain create is removed by its stable draft ID. Successful removal records a session tombstone and removes both summary entries. A delayed response cannot clear a different active note or resurrect the deleted note.
+   - Deleting another note preserves the editor, unsaved content, draft tags, and autosave timer, including for a new draft. Pending metadata writes for the target finish before deletion, and concurrent selection waits for the delete request. Filtered lists and tag counts refresh after removal.
+   - When the open note is removed, selection moves to another available note when possible.
+
+10. The compact editor footer uses one status label.
+    - Saved notes show `Updated today at HH:mm`, `Updated yesterday at HH:mm`, or `Updated D Mon YYYY at HH:mm`, using local calendar dates and 24-hour time. The tooltip retains the full timestamp, and relative dates refresh each minute and when returning to the tab.
+    - Editing shows **Unsaved changes**. Normal and unload saves show **Saving…** until completion, then the acknowledged server timestamp. Failed saves and edits typed during a save retain unsaved feedback. Late responses cannot change another note's status.
+    - The footer, mobile menu, inspector, and context menu use **Link**, with **Copy editable link** as the tooltip.
+
+11. Desktop note context menus target the clicked note.
+    - Pin, sharing, edit links, PDF export, and version history work in Groups and All notes views without switching the editor. Background actions load the target's saved payload and preserve another note's dirty draft, tags, HTML mode, autosave timer, and save queue.
+    - On the open note, pinning and link actions retain their save safeguards. PDF export continues to use the current editor contents, including unsaved edits.
+    - Restoring another note's history updates that note's summary and filtered lists. Restores register a pending metadata write so selection of the same note waits for the restored payload.
 
 ## Edge Cases/Failure Modes
 

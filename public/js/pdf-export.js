@@ -78,9 +78,9 @@ const PRINT_DOCUMENT_STYLES = `
     .public-view .editor-content pre { padding-right: 0.8rem; }
 `;
 
-export async function exportNoteToPdf() {
-    const title = document.getElementById('noteTitle')?.value?.trim() || 'Untitled Note';
-    const content = getEditorHtml();
+export async function exportNoteToPdf(note = null) {
+    const title = (note ? note.title : document.getElementById('noteTitle')?.value)?.trim() || 'Untitled Note';
+    const content = note ? note.content : getEditorHtml();
 
     if (!content || content.trim().length === 0) {
         alert('There is no content to export.');

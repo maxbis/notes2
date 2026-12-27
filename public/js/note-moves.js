@@ -1,5 +1,8 @@
 import state from './state.js';
 import { loadGroups, groupPath, movedTitle, splitTitle } from './note-groups.js';
+import { isMobileLayout } from './utils.js';
+import { openListContextMenu } from './list-context-menu.js';
+import { normalizePinnedFlag } from './note-summary.js';
 
 const label = path => path.replace('.', ' → ');
 
@@ -8,7 +11,7 @@ function findNote(id) {
         || state.notes.find(note => note.hash_id === id);
 }
 
-export function initNoteMoves(rename) {
+export function initNoteMoves(rename, { deleteNote, togglePin, share, copyEditLink, exportPdf, history } = {}) {
     const list = document.getElementById('notesList');
     if (!list) return;
     const toast = document.createElement('div');
@@ -63,6 +66,33 @@ export function initNoteMoves(rename) {
         const note = findNote(button.closest('.note-item').dataset.noteId);
         if (note && !busy) openMenu(note, move);
     }, true);
+
+    list.addEventListener('contextmenu', event => {
+        if (isMobileLayout() || !matchMedia('(pointer: fine)').matches) return;
+        const row = event.target.closest('.note-item');
+        const note = row && findNote(row.dataset.noteId);
+        if (!note) return;
+        event.preventDefault();
+        const run = action => async () => {
+            try {
+                await action(note.hash_id);
+            } catch (error) {
+                alert(error.message || 'Could not complete the note action. Please try again.');
+            }
+        };
+        openListContextMenu('note-context-menu', { x: event.clientX, y: event.clientY }, [
+            { label: normalizePinnedFlag(note) ? 'Unpin' : 'Pin', action: run(togglePin), disabled: !togglePin },
+            { label: 'Move to…', action: () => { if (!busy) openMenu(note, move); } },
+            { separator: true },
+            { label: 'Sharing…', action: run(share), disabled: !share },
+            { label: 'Link', title: 'Copy editable link', action: run(copyEditLink), disabled: !copyEditLink },
+            { separator: true },
+            { label: 'Export PDF…', action: run(exportPdf), disabled: !exportPdf },
+            { label: 'Version history…', action: run(history), disabled: !history },
+            { separator: true },
+            { label: 'Delete…', action: run(deleteNote), disabled: !deleteNote }
+        ]);
+    });
 
     enableDrag(list, move, () => busy);
 }

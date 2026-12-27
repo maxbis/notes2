@@ -4,7 +4,7 @@
 <body>
 <button id="newNoteBtn">New</button>
 <button id="shareLinkBtn">Sharing</button>
-<button id="editLinkBtn">Edit link</button>
+<button id="editLinkBtn">Link</button>
 <button id="pinNoteBtn">Pin</button>
 <button id="importMarkdownBtn">Import</button>
 <input id="importMarkdownInput" type="file" hidden>
@@ -14,7 +14,6 @@
 <main class="editor">
     <input id="noteTitle">
     <div id="noteMeta"></div>
-    <span id="lastSaved"></span>
     <button id="noteEditBtn">Edit</button>
     <button id="noteViewBtn">View</button>
     <button id="mobileNoteModeBtn">Mode</button>
@@ -45,6 +44,8 @@ import { saveBeforeUnload, saveNote } from '../public/js/save.js';
 import { setCurrentTags } from '../public/js/tags.js';
 
 const byId = id => document.getElementById(id);
+// Test search cancellation independently of viewport-triggered pagination reads.
+window.IntersectionObserver = undefined;
 window.marked = { setOptions() {}, parse: () => '<p>Imported Markdown</p>' };
 const first = {
     hash_id: 'first', title: 'First note', content: '<p>First body</p>', tags: ['first tag'],
@@ -135,12 +136,21 @@ function editTitle(title) {
     byId('noteTitle').dispatchEvent(new Event('input'));
 }
 
+function contextAction(hashId, label) {
+    document.querySelector(`[data-note-id="${hashId}"]`).dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles:true, cancelable:true, clientX:40, clientY:40
+    }));
+    const action = [...document.querySelectorAll('.note-context-menu button')].find(button => button.textContent === label);
+    if (!action || action.disabled) throw new Error('Missing context action: ' + label);
+    action.click();
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
     try {
         await waitFor(() => state.currentNote?.hash_id === first.hash_id);
         editTitle('Draft title');
         const shareFailure = holdWrite();
-        byId('shareLinkBtn').click();
+        contextAction(first.hash_id, 'Sharing…');
         await shareFailure.received;
         shareFailure.finish(first, 503);
         await waitFor(() => alerts.length === 1 && !state.saveQueue.runnerPromise);
@@ -148,7 +158,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             'HTTP save failure leaves the draft dirty and sharing closed');
 
         const editLinkFailure = holdWrite();
-        byId('editLinkBtn').click();
+        contextAction(first.hash_id, 'Link');
         await editLinkFailure.received;
         editLinkFailure.finish({ error: 'Save failed' }, 500);
         await waitFor(() => alerts.length === 2 && !state.saveQueue.runnerPromise);
@@ -194,7 +204,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         check(byId('pinNoteBtn').disabled && pinFirstBody.set_pinned?.hash_id === first.hash_id,
             'The selected note has one pin operation in flight');
         await window.selectNote(second.hash_id);
-        const secondMeta = byId('noteMeta').textContent;
+        const secondTimestamp = byId('noteMeta').title;
         editTitle('Second draft');
         setCurrentTags(['draft tag']);
         pinFirst.finish({ ...publishedFirst, is_pinned: 1, version: 4 });
@@ -203,7 +213,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             && state.savedTitle === second.title && state.savedContent === second.content
             && state.savedTags.join() === 'second tag' && state.currentTags.join() === 'draft tag'
             && state.originalVersion === second.version && state.hasUnsavedChanges
-            && byId('noteTitle').value === 'Second draft' && byId('noteMeta').textContent === secondMeta
+            && byId('noteTitle').value === 'Second draft' && byId('noteMeta').textContent === 'Unsaved changes'
+            && byId('noteMeta').title === secondTimestamp
             && getEditorHtml() === second.content && byId('pinNoteBtn').textContent === 'Pin',
             'A late pin response leaves the newly selected note and its draft intact');
 

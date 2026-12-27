@@ -1,24 +1,23 @@
 // Main application entry point
 import { initGroupAutocomplete } from './js/group-autocomplete.js';
 import { initViewMode } from './js/view-mode.js';
-import state, { applySharingState, applyPublicDefault } from './js/state.js';
-import { isMobileLayout, getPublicLink, getEditorLink, hasMeaningfulNoteContent } from './js/utils.js';
-import { setHtmlMode, getEditorHtml, formatHtmlModeTextarea } from './js/editor.js';
+import state from './js/state.js';
+import { isMobileLayout } from './js/utils.js';
+import { setHtmlMode, formatHtmlModeTextarea } from './js/editor.js';
 import { setupFormattingToolbar, initToolbar } from './js/toolbar.js';
 import { insertDate, insertCheckmark } from './js/insert.js';
 import { initSmartPaste } from './js/smart-paste.js';
 import { saveNote, saveBeforeUnload, trackChanges } from './js/save.js';
 import { loadNotes, renderNotesList, filterNotes, refreshNotesView, selectNote, createNewNote, deleteNote, refreshCurrentNote, initNotes, checkFreshness, setupStaleBannerHandlers, startFreshnessInterval, stopFreshnessInterval, openLastModifiedNote, setupListViewTabs, togglePinnedForCurrentNote } from './js/notes.js';
-import { showModal, showLinkDialog, showConflictDialog, showShareDialog, showPasteChoiceDialog } from './js/modals.js';
-import { setDefaultPublished, updateNoteSharing } from './js/api.js';
-import { updateUnsavedIndicator } from './js/indicators.js';
-import { exportNoteToPdf } from './js/pdf-export.js';
+import { showModal, showLinkDialog, showConflictDialog, showPasteChoiceDialog } from './js/modals.js';
+import { initNoteStatus, updateUnsavedIndicator } from './js/indicators.js';
+import { manageNoteSharing, copyNoteEditorLink, exportNotePdf } from './js/note-actions.js';
 import { initMarkdownImport, setupMarkdownImport } from './js/markdown-import.js';
-import { getCurrentTags, initTagInput } from './js/tags.js';
+import { initTagInput } from './js/tags.js';
 import { renderInspector, watchInspectorVisibility, renderSaveStatus } from './js/inspector.js';
 import { setupTodoInteractions } from './js/todos.js';
 import { initGlobalSearch } from './js/global-search.js';
-import { initNoteHistory } from './js/note-history.js';
+import { initNoteHistory, openNoteHistory } from './js/note-history.js';
 
 // Make selectNote available globally for onclick handlers in rendered HTML
 window.selectNote = selectNote;
@@ -128,97 +127,6 @@ async function reloadPage() {
     }
 }
 
-async function saveNoteForLink(dialogTitle, emptyDraftMessage) {
-    const hashId = state.currentNote?.hash_id ?? null;
-    if (state.pendingNoteHashId || hashId !== state.selectedNoteHashId) return null;
-
-    if (!hashId) {
-        const title = (document.getElementById('noteTitle')?.value || '').trim();
-        const content = (getEditorHtml() || '').trim();
-        const tags = getCurrentTags();
-
-        if (!hasMeaningfulNoteContent(title, content, tags)) {
-            await showModal(dialogTitle, emptyDraftMessage, 'OK', 'Close');
-            return null;
-        }
-    }
-
-    if (!hashId || state.hasUnsavedChanges || state.saveQueue.runnerPromise) {
-        if (!await saveNote(false) || state.hasUnsavedChanges) return null;
-    }
-
-    const note = state.currentNote;
-    if (!note?.hash_id || (hashId && note.hash_id !== hashId)) return null;
-    return note;
-}
-
-async function manageSharingForCurrentNote() {
-    const note = await saveNoteForLink('Sharing', 'Write something first, then publish the note.');
-    if (!note || state.selectedNoteHashId !== note.hash_id) return;
-    const hashId = note.hash_id;
-
-    const renderSharingSurfaces = () => {
-        renderInspector();
-        renderNotesList(document.getElementById('searchInput')?.value || '');
-    };
-
-    const getDefaultPublishedNote = () => {
-        const hashId = state.publicDefaultHashId;
-        if (!hashId) return null;
-        return state.notes.find(note => note.hash_id === hashId)
-            || state.searchResults?.find(note => note.hash_id === hashId)
-            || null;
-    };
-
-    const applySharingAction = async (action) => {
-        const updatedNote = await updateNoteSharing(hashId, action);
-        applySharingState(hashId, updatedNote, action);
-        renderSharingSurfaces();
-        return updatedNote;
-    };
-
-    const changeDefault = async (id) => {
-        const result = await setDefaultPublished(id);
-        applyPublicDefault(result.public_default_hash_id ?? null);
-        renderSharingSurfaces();
-    };
-
-    await showShareDialog({
-        note,
-        getUrl: (note) => getPublicLink(note?.public_token),
-        onPublish: () => applySharingAction('publish'),
-        onDisable: () => applySharingAction('disable'),
-        onRegenerate: () => applySharingAction('regenerate'),
-        getPublicDefaultHashId: () => state.publicDefaultHashId,
-        getDefaultPublishedNote,
-        onSetDefaultPublished: () => changeDefault(hashId),
-        onRemoveDefaultPublished: () => changeDefault(null)
-    });
-}
-
-async function copyEditorLinkForCurrentNote() {
-    const note = await saveNoteForLink('Edit link', 'Write something first, then create an editable link.');
-    if (!note || state.selectedNoteHashId !== note.hash_id) return;
-
-    const url = getEditorLink(note.hash_id);
-    if (!url) {
-        await showModal('Edit link', 'No editable link could be generated for this note.', 'OK', 'Close');
-        return;
-    }
-
-    try {
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            await navigator.clipboard.writeText(url);
-            await showModal('Edit link', 'Editable link copied.', 'OK', 'Close');
-            return;
-        }
-    } catch (e) {
-        console.warn('Clipboard write failed:', e);
-    }
-
-    window.prompt('Copy this editable link:', url);
-}
-
 function setupEventListeners() {
     initNoteHistory();
     setupOverflowMenuDismissal();
@@ -273,7 +181,7 @@ function setupEventListeners() {
                 const details = e.currentTarget && e.currentTarget.closest ? e.currentTarget.closest('details') : null;
                 if (details && details.hasAttribute('open')) details.removeAttribute('open');
             } catch { /* ignore */ }
-            await manageSharingForCurrentNote();
+            await manageNoteSharing();
         });
     };
     bindShare('shareLinkBtn');
@@ -288,7 +196,7 @@ function setupEventListeners() {
                 const details = e.currentTarget && e.currentTarget.closest ? e.currentTarget.closest('details') : null;
                 if (details && details.hasAttribute('open')) details.removeAttribute('open');
             } catch { /* ignore */ }
-            await copyEditorLinkForCurrentNote();
+            await copyNoteEditorLink();
         });
     };
     bindEditLink('editLinkBtn');
@@ -315,7 +223,7 @@ function setupEventListeners() {
         const exportPdfBtn = document.getElementById(id);
         if (!exportPdfBtn) return;
         exportPdfBtn.addEventListener('click', async () => {
-            await exportNoteToPdf();
+            await exportNotePdf();
         });
     });
     
@@ -450,7 +358,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     initNotes({
         saveNote,
         hideNotesSidebarForEditing,
-        showModal
+        showModal,
+        noteActions: {
+            share: manageNoteSharing,
+            copyEditLink: copyNoteEditorLink,
+            exportPdf: exportNotePdf,
+            history: openNoteHistory
+        }
     });
 
     initMarkdownImport({
@@ -482,7 +396,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Ensure we start in WYSIWYG mode (HTML textarea hidden)
     setHtmlMode(false, { focus: !isMobileLayout() });
     initViewMode();
-    // Initialize unsaved indicator state
+    // Initialize the shared footer timestamp and save feedback.
+    initNoteStatus();
     updateUnsavedIndicator();
     renderInspector();
     watchInspectorVisibility();

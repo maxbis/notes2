@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Footer timestamp and save feedback checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<main class="editor" style="width:100%;max-width:950px;margin:20px auto">
+    <input id="noteTitle"><div id="noteContent" contenteditable="true"></div>
+    <span id="unsavedIndicator"></span><span id="inspectorNoteState"></span>
+    <div class="editor-footer">
+        <span id="noteMeta" role="status" aria-live="polite" aria-atomic="true"></span>
+        <div class="editor-actions desktop-only">
+            <button class="wp-button wp-button--secondary">Pin</button>
+            <button class="wp-button wp-button--secondary">Sharing</button>
+            <button class="wp-button wp-button--secondary" title="Copy editable link">Link</button>
+            <button class="wp-button wp-button--secondary">PDF</button>
+            <button class="wp-button wp-button--secondary">History</button>
+            <button class="wp-button wp-button--danger-subtle">Delete</button>
+        </div>
+        <details class="overflow-menu mobile-only"><summary class="overflow-menu-btn wp-icon-button">⋯</summary></details>
+    </div>
+</main>
+<pre id="result">Running</pre>
+<script type="module">
+import state, { activateNote } from '../public/js/state.js';
+import { initSave, trackChanges, saveNote, saveBeforeUnload } from '../public/js/save.js';
+import { formatUpdatedTime, updateUnsavedIndicator } from '../public/js/indicators.js';
+const $ = selector => document.querySelector(selector);
+const check = (ok, message) => { if (!ok) throw Error(message); };
+let respond;
+const alerts = [];
+window.alert = message => alerts.push(message);
+window.fetch = async (value, options = {}) => {
+    if (options.method) return new Promise(resolve => { respond = (note, status = 200) => resolve(Response.json(note, {status})); });
+    return Response.json({tags:[]});
+};
+initSave({showConflictDialog:async () => false, refreshCurrentNote:async () => {}, refreshNotesView:() => {}});
+const first = {hash_id:'first', title:'First', content:'<p>Saved body</p>', tags:[], version:1,
+    updated_at:new Date().toISOString()};
+function display(note) {
+    activateNote(note);
+    $('#noteTitle').value = note.title;
+    $('#noteContent').innerHTML = note.content;
+    updateUnsavedIndicator();
+}
+function edit(title) {
+    $('#noteTitle').value = title;
+    trackChanges();
+}
+try {
+    display(first);
+    check($('#noteMeta').textContent === formatUpdatedTime(first.updated_at), 'Loaded note shows one Updated timestamp');
+    edit('First edit');
+    check($('#noteMeta').textContent === 'Unsaved changes', 'Edits immediately show unsaved feedback');
+    const saving = saveNote(false);
+    check($('#noteMeta').textContent === 'Saving…' && $('#inspectorNoteState').textContent === 'Saving…', 'Autosave reports saving in footer and inspector');
+    const saved = {...first, title:'First edit', version:2, updated_at:new Date(Date.now() + 60000).toISOString()};
+    respond(saved);
+    await saving;
+    check($('#noteMeta').textContent === formatUpdatedTime(saved.updated_at), 'Save acknowledgement refreshes the same timestamp');
+    check($('#noteMeta').title.startsWith('Updated ') && !document.getElementById('lastSaved'), 'Full timestamp tooltip without duplicate saved label');
+
+    edit('Failed edit');
+    const failed = saveNote(false);
+    respond({error:'Save failed'}, 500);
+    await failed;
+    check($('#noteMeta').textContent === 'Unsaved changes' && alerts.length === 1, 'Failed save returns to unsaved feedback');
+
+    const savingOlderEdit = saveNote(false);
+    edit('Newer edit');
+    respond({...saved, title:'Failed edit', version:3});
+    await savingOlderEdit;
+    check($('#noteMeta').textContent === 'Unsaved changes' && $('#noteTitle').value === 'Newer edit', 'Newer edits stay unsaved after an earlier save succeeds');
+
+    const savingFirst = saveNote(false);
+    const second = {...first, hash_id:'second', title:'Second', updated_at:'2025-12-01 09:05:00'};
+    display(second);
+    const secondStatus = $('#noteMeta').textContent;
+    check(secondStatus === 'Updated 1 Dec 2025 at 09:05', 'Another open note does not inherit saving feedback');
+    respond({...saved, title:'Newer edit', version:4});
+    await savingFirst;
+    check($('#noteMeta').textContent === secondStatus, 'Late save cannot replace another note timestamp');
+
+    edit('Unload edit');
+    const unloading = saveBeforeUnload();
+    check($('#noteMeta').textContent === 'Saving…', 'Unload saves also report saving');
+    respond({...second, title:'Unload edit', version:2, updated_at:new Date().toISOString()});
+    await unloading;
+    check($('#noteMeta').textContent.startsWith('Updated today at '), 'Unload acknowledgement updates the same timestamp');
+    $('#result').textContent = 'PASS';
+} catch (error) {
+    $('#result').textContent = error.stack;
+} finally {
+    clearTimeout(state.autoSaveTimer);
+    clearTimeout(state.changeCheckTimer);
+}
+</script>

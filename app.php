@@ -322,13 +322,12 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                             <div class="editor-content" id="notePreview" role="region" aria-label="Note preview" tabindex="0" hidden></div>
                         </div>
                         <div class="editor-footer">
-                            <span id="noteMeta"></span>
-                            <span id="lastSaved" class="last-saved"></span>
+                            <span id="noteMeta" role="status" aria-live="polite" aria-atomic="true"></span>
 
                             <div class="editor-actions desktop-only">
                                 <button class="btn-secondary wp-button wp-button--secondary" id="pinNoteBtn" type="button" title="Pin or unpin this note" aria-label="Pin or unpin this note">Pin</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" id="shareLinkBtn" type="button" title="Manage public access" aria-label="Manage public access">Sharing</button>
-                                <button class="btn-secondary wp-button wp-button--secondary" id="editLinkBtn" type="button" title="Copy editable link" aria-label="Copy editable link">Edit link</button>
+                                <button class="btn-secondary wp-button wp-button--secondary" id="editLinkBtn" type="button" title="Copy editable link" aria-label="Copy editable link">Link</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" id="exportPdfBtn" type="button" title="Export to PDF" aria-label="Export to PDF">PDF</button>
                                 <button class="btn-secondary wp-button wp-button--secondary" data-note-history type="button">History</button>
                                 <button class="btn-danger wp-button wp-button--danger-subtle deleteBtn" type="button" title="Delete this note" aria-label="Delete this note">Delete</button>
@@ -339,7 +338,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                 <div class="overflow-menu-panel wp-menu">
                                     <button class="overflow-menu-item wp-menu__item" id="pinNoteBtnMobile" type="button">Pin</button>
                                     <button class="overflow-menu-item wp-menu__item" id="shareLinkBtnMobile" type="button">Sharing…</button>
-                                    <button class="overflow-menu-item wp-menu__item" id="editLinkBtnMobile" type="button">Edit link</button>
+                                    <button class="overflow-menu-item wp-menu__item" id="editLinkBtnMobile" type="button" title="Copy editable link" aria-label="Copy editable link">Link</button>
                                     <hr class="overflow-menu-sep wp-menu__separator">
                                     <button class="overflow-menu-item wp-menu__item wp-menu__item--danger danger deleteBtn" type="button">Delete</button>
                                 </div>
@@ -394,12 +393,12 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                                         </svg>
                                         <span class="inspector-action-label">Sharing</span>
                                     </button>
-                                    <button class="inspector-action-btn" id="editLinkBtnInspector" type="button">
+                                    <button class="inspector-action-btn" id="editLinkBtnInspector" type="button" title="Copy editable link" aria-label="Copy editable link">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                                             <path d="M10 13a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"></path>
                                             <path d="M14 11a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"></path>
                                         </svg>
-                                        <span class="inspector-action-label">Edit link</span>
+                                        <span class="inspector-action-label">Link</span>
                                     </button>
                                     <button class="inspector-action-btn" id="exportPdfBtnInspector" type="button">
                                         <svg class="inspector-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">

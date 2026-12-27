@@ -1,0 +1,188 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Note context menu checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<input id="searchInput">
+<div id="notesList" class="notes-list" style="width:330px;height:340px"></div>
+<input id="noteTitle"><div id="noteContent" contenteditable="true"></div>
+<textarea id="noteContentHtml" hidden></textarea>
+<span id="noteMeta"></span><span id="staleBanner" hidden></span>
+<div id="modalOverlay" class="modal-overlay" aria-hidden="true">
+    <div class="wp-dialog" role="dialog">
+        <h2 id="modalTitle"></h2><div id="modalMessage"></div>
+        <button id="modalConfirmBtn">Confirm</button><button id="modalCancelBtn">Cancel</button>
+    </div>
+</div>
+<pre id="result">Running</pre>
+<script type="module">
+import state, { activateNote, resetDraftState } from '../public/js/state.js';
+import { initNotes, renderNotesList, deleteNoteById } from '../public/js/notes.js';
+
+const $ = selector => document.querySelector(selector);
+const tick = () => new Promise(resolve => setTimeout(resolve, 30));
+const check = (ok, message) => { if (!ok) throw Error(message); };
+const notes = new Map();
+const writes = [];
+const alerts = [];
+let failDelete = false, finishDelete = null, delayDelete = false, saves = 0;
+window.alert = message => alerts.push(message);
+window.fetch = async (value, options = {}) => {
+    const url = new URL(value, location.href);
+    if (options.method === 'DELETE') {
+        const { hash_id } = JSON.parse(options.body);
+        writes.push(hash_id);
+        if (failDelete) return Response.json({error:'Delete failed'}, {status:500});
+        if (delayDelete) await new Promise(resolve => { finishDelete = resolve; });
+        notes.delete(hash_id);
+        return Response.json({success:true, public_default_hash_id:null});
+    }
+    if (options.method === 'PUT') {
+        const move = JSON.parse(options.body).move_note;
+        const note = { ...notes.get(move.hash_id), title:move.title, version:move.expected_version + 1 };
+        notes.set(note.hash_id, note);
+        return Response.json(note);
+    }
+    if (url.searchParams.get('view') === 'groups') return Response.json({groups:['Work', 'Work.Project', 'Travel']});
+    if (url.searchParams.get('view') === 'tags') return Response.json({tags:[]});
+    if (url.searchParams.get('view') === 'list') return Response.json({notes:[...notes.values()]});
+    if (url.searchParams.has('id')) return Response.json(notes.get(url.searchParams.get('id')));
+    throw Error('Unexpected request: ' + value);
+};
+function add(id, title) {
+    const note = {hash_id:id, title, content:'<p>Saved body</p>', tags:['saved tag'], version:1,
+        updated_at:'2026-12-01T10:00:00Z'};
+    notes.set(id, note);
+    state.notes.push({...note});
+    return note;
+}
+function context(element, point = {x:100, y:100}) {
+    const event = new MouseEvent('contextmenu', {bubbles:true, cancelable:true, clientX:point.x, clientY:point.y});
+    element.dispatchEvent(event);
+    check(event.defaultPrevented, 'Custom context menu handles right-click');
+}
+const row = id => $(`[data-note-id="${id}"]`);
+const menuItem = text => [...document.querySelectorAll('.note-context-menu button')].find(button => button.textContent === text);
+const storageKey = 'notes2.folderState';
+const oldStorage = localStorage.getItem(storageKey);
+try {
+    check(matchMedia('(pointer: fine)').matches, 'Run on a desktop browser with a fine pointer');
+    localStorage.removeItem(storageKey);
+    const open = add('open', 'Work.Open note');
+    add('target', 'Work.Target note');
+    activateNote(open);
+    state.hasUnsavedChanges = true;
+    state.currentTags = ['unsaved tag'];
+    $('#noteTitle').value = 'Unsaved title';
+    $('#noteContent').innerHTML = '<p>Unsaved body</p>';
+    const timer = state.autoSaveTimer = setTimeout(() => {}, 60000);
+    const identity = state.activeNoteEpoch;
+    function unchanged() {
+        check(state.currentNote?.hash_id === 'open' && state.activeNoteEpoch === identity, 'Open note identity preserved');
+        check(state.hasUnsavedChanges && state.autoSaveTimer === timer && saves === 0, 'Dirty state and autosave preserved');
+        check($('#noteTitle').value === 'Unsaved title' && $('#noteContent').innerHTML === '<p>Unsaved body</p>', 'Editor edits preserved');
+        check(state.currentTags.join() === 'unsaved tag' && state.savedContent === open.content, 'Draft tags and saved baseline preserved');
+    }
+    initNotes({saveNote:async () => { saves++; return false; }});
+    for (const view of ['groups', 'all']) {
+        state.listView = view;
+        renderNotesList();
+        context(row('target'), {x:innerWidth - 1, y:innerHeight - 1});
+        check(menuItem('Move to…') && menuItem('Delete…'), 'Both actions available in ' + view);
+        const rect = $('.note-context-menu').getBoundingClientRect();
+        check(rect.right <= innerWidth && rect.bottom <= innerHeight, 'Menu stays within viewport');
+        document.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
+        check(document.activeElement === menuItem('Delete…'), 'Keyboard navigation reaches last action');
+        document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+        check(!$('.note-context-menu'), 'Escape dismisses menu');
+        unchanged();
+    }
+    state.listView = 'groups';
+    renderNotesList();
+    context($('.note-group-header'));
+    check($('.group-rename-menu'), 'Folder rename menu still works');
+    const folderBackground = getComputedStyle($('.group-rename-menu')).backgroundColor;
+    context(row('target'));
+    check(!$('.group-rename-menu') && getComputedStyle($('.note-context-menu')).backgroundColor === folderBackground, 'One menu at a time with matching style');
+    menuItem('Move to…').click();
+    await tick();
+    const input = $('.move-menu input');
+    input.value = 'travel';
+    input.dispatchEvent(new Event('input'));
+    $('.move-options button').click();
+    await tick();
+    check(notes.get('target').title === 'Travel.Target note', 'Context move uses folder picker');
+    unchanged();
+    $('.move-toast button').click();
+    await tick();
+    check(notes.get('target').title === 'Work.Target note', 'Context move supports undo');
+    unchanged();
+
+    context(row('target'));
+    menuItem('Delete…').click();
+    check($('#modalMessage').textContent.includes('Work.Target note'), 'Confirmation identifies clicked note');
+    $('#modalCancelBtn').click();
+    await tick();
+    check(writes.length === 0, 'Cancel sends no delete');
+    unchanged();
+
+    failDelete = true;
+    const failed = deleteNoteById('target');
+    $('#modalConfirmBtn').click();
+    await failed;
+    check(notes.has('target') && row('target') && alerts.length === 1, 'Delete failure retains note and reports error');
+    unchanged();
+    failDelete = false;
+    // Cover filtered lists and a delayed response while edits remain in place.
+    $('#searchInput').value = 'note';
+    state.searchResults = [...state.notes];
+    delayDelete = true;
+    context(row('target'));
+    menuItem('Delete…').click();
+    $('#modalConfirmBtn').click();
+    await tick();
+    unchanged();
+    finishDelete();
+    await tick();
+    check(writes.every(id => id === 'target') && !row('target') && !state.searchResults.some(note => note.hash_id === 'target'), 'Only clicked note deleted from filtered list');
+    unchanged();
+    clearTimeout(timer);
+    delayDelete = false;
+
+    resetDraftState();
+    state.hasUnsavedChanges = true;
+    state.newNoteHashId = 'new-draft';
+    $('#noteTitle').value = 'Unsaved new draft';
+    $('#noteContent').innerHTML = '<p>New draft content</p>';
+    state.isHtmlMode = true;
+    state.htmlModeRawHtml = '<p>New draft content</p>';
+    $('#noteContentHtml').value = '<p>New draft content</p>';
+    add('another', 'Travel.Another note');
+    const removing = deleteNoteById('another');
+    $('#modalConfirmBtn').click();
+    await removing;
+    check(!state.currentNote && state.newNoteHashId === 'new-draft' && state.hasUnsavedChanges, 'Unsaved new draft survives background delete');
+    check($('#noteTitle').value === 'Unsaved new draft' && state.isHtmlMode && $('#noteContentHtml').value === state.htmlModeRawHtml, 'New draft and HTML editor preserved');
+
+    $('#searchInput').value = '';
+    state.searchResults = null;
+    state.isHtmlMode = false;
+    activateNote(open);
+    state.notes = [open];
+    renderNotesList();
+    context(row('open'));
+    menuItem('Delete…').click();
+    $('#modalConfirmBtn').click();
+    await tick();
+    check(!state.currentNote && !state.notes.length && !$('#noteTitle').value && !state.hasUnsavedChanges, 'Deleting open note uses existing editor cleanup');
+    $('#result').textContent = 'PASS';
+} catch (error) {
+    $('#result').textContent = error.stack;
+} finally {
+    clearTimeout(state.autoSaveTimer);
+    if (oldStorage === null) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, oldStorage);
+}
+</script>
