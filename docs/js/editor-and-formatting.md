@@ -9,7 +9,13 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
 - Editor HTML mode and serialization: `/Users/maxbisschop/dev/www/notes2/public/js/editor.js`
 - Toolbar public entrypoint: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar.js`
 - Toolbar selection, caret, and editor-state helpers: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-selection.js`
-- Formatting toolbar setup, commands, and keyboard UX: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-setup.js`
+- Formatting toolbar setup and remaining commands: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-setup.js`
+- Clear formatting: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-clear-format.js`
+- Editor keyboard handling: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-keyboard.js`
+- Small-text wrapping: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-small-text.js`
+- Link insert and edit: `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-link.js`
+- Collapsible heading sections and heading-level changes: `/Users/maxbisschop/dev/www/notes2/public/js/collapsible-section.js`
+- Desktop heading context menu: `/Users/maxbisschop/dev/www/notes2/public/js/heading-context-menu.js`
 - Simple insertion helpers: `/Users/maxbisschop/dev/www/notes2/public/js/insert.js`
 - Paste sanitization and markdown-aware import logic: `/Users/maxbisschop/dev/www/notes2/public/js/smart-paste.js`
 - PDF export rendering: `/Users/maxbisschop/dev/www/notes2/public/js/pdf-export.js`
@@ -38,7 +44,7 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
 4. `formatHtmlForDisplay()` pretty-prints HTML for readability in HTML mode without changing the semantic content being saved.
    - The explicit **Format** button also removes attribute-free redundant `div` wrappers: empty containers, wrappers around block elements, and a sole wrapper inside a heading or another block container.
    - Divs with attributes, divs that separate text into lines, blank lines represented by `div > br`, and all markup inside `pre` or `code` are retained. Entering HTML mode alone does not run cleanup.
-5. `toolbar.js` remains the public import surface. Selection and caret helpers live in `toolbar-selection.js`; `setupFormattingToolbar()` lives in `toolbar-setup.js`. The toolbar applies inline formatting, headings, lists, indentation classes, block structure changes, links, and utility insertions.
+5. `toolbar.js` remains the public import surface. Selection and caret helpers live in `toolbar-selection.js`; `setupFormattingToolbar()` lives in `toolbar-setup.js`. Clear formatting, keyboard handling, small-text wrapping, and link insert/edit live in `toolbar-clear-format.js`, `toolbar-keyboard.js`, `toolbar-small-text.js`, and `toolbar-link.js`. The toolbar applies inline formatting, headings, lists, indentation classes, block structure changes, links, and utility insertions.
    - Todo-list formatting converts selected lines or an existing bullet list into todo items.
    - each todo receives a stable ID and creation timestamp in its saved HTML
    - clicking its square toggles an ISO completion timestamp and a human-readable completion label
@@ -100,6 +106,12 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
 - `/Users/maxbisschop/dev/www/notes2/public/js/toolbar.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-selection.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-setup.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-clear-format.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-keyboard.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-small-text.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/toolbar-link.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/collapsible-section.js`
+- `/Users/maxbisschop/dev/www/notes2/public/js/heading-context-menu.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/editor-transaction.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/table-column-width.js`
 - `/Users/maxbisschop/dev/www/notes2/public/js/table-width-values.js`
