@@ -10,6 +10,11 @@ function verify_disclosure(bool $ok, string $test): void {
     fwrite(STDOUT, "PASS: $test\n");
 }
 
+foreach (range(1, 6) as $level) {
+    $html = '<details open><summary><h' . $level . '><em>Heading</em></h' . $level . '></summary><p>Body</p></details>';
+    verify_disclosure(sanitize_note_html($html, $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS) === $html, 'Save preserves heading level ' . $level . ' inside summary');
+}
+
 $code = "server {\n    listen 443 ssl http2;\n    listen 80;\n}";
 foreach (['', ' open'] as $open) {
     $html = '<details' . $open . ' onclick="bad()" ontoggle="bad()" style="display:none">'

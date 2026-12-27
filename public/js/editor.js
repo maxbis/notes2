@@ -14,6 +14,41 @@ const INLINE_TAGS = new Set([
 ]);
 const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 const PRESERVE_HTML_TAGS = new Set(['pre', 'code']);
+const BLOCK_TAGS = new Set([
+    'address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl',
+    'figure', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header',
+    'hr', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul'
+]);
+const collapseDisplayWhitespace = text => text.replace(/[\t\n\f\r ]+/g, ' ');
+const trimDisplayWhitespace = text => text.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+const escapeHtmlText = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function removeUnusedDivs(root) {
+    const meaningfulChildren = node => Array.from(node.childNodes).filter(child =>
+        child.nodeType === Node.ELEMENT_NODE
+        || (child.nodeType === Node.TEXT_NODE && !/^[\t\n\r ]*$/.test(child.data)));
+    // Work from the inside out so nested redundant wrappers disappear in one pass.
+    const candidates = Array.from(root.querySelectorAll('div')).reverse().filter(div =>
+        !div.hasAttributes() && !div.closest('pre, code, script, style, textarea, svg, math'));
+    // Remove empty siblings first, so a heading's remaining wrapper is recognized.
+    for (const div of candidates) {
+        if (!meaningfulChildren(div).length) div.remove();
+    }
+    for (const div of candidates) {
+        if (!div.parentNode) continue;
+        const children = meaningfulChildren(div);
+        const parent = div.parentElement;
+        const soleChild = parent && meaningfulChildren(parent).length === 1;
+        const parentDefinesBlock = parent?.matches('div, h1, h2, h3, h4, h5, h6, p, li, td, th, blockquote, summary');
+        const flowParent = div.parentNode === root
+            || parent?.matches('div, li, td, th, blockquote, details, summary, article, section, main');
+        const onlyBlocks = children.every(child => child.nodeType === Node.ELEMENT_NODE
+            && BLOCK_TAGS.has(child.localName));
+        if ((soleChild && parentDefinesBlock) || (flowParent && onlyBlocks)) {
+            div.replaceWith(...div.childNodes);
+        }
+    }
+}
 
 export function getEditorHtml() {
     if (state.isHtmlMode) {
@@ -49,12 +84,13 @@ function serializePreservingWhitespace(root, outer = false) {
     return outer ? root.outerHTML : root.innerHTML;
 }
 
-export function formatHtmlForDisplay(html) {
+export function formatHtmlForDisplay(html, { cleanDivs = false } = {}) {
     const input = String(html ?? '');
     try {
         const template = document.createElement('template');
         template.innerHTML = input;
-        return serializeNodesForDisplay(Array.from(template.content.childNodes)).trim();
+        if (cleanDivs) removeUnusedDivs(template.content);
+        return trimDisplayWhitespace(serializeNodesForDisplay(Array.from(template.content.childNodes)));
     } catch { /* ignore */ }
     return input;
 }
@@ -69,8 +105,8 @@ function serializeNodesForDisplay(nodes, depth = 0) {
 function serializeNodeForDisplay(node, depth = 0) {
     if (node.nodeType === Node.TEXT_NODE) {
         const value = node.textContent || '';
-        const collapsed = value.replace(/\s+/g, ' ').trim();
-        return collapsed ? `${'  '.repeat(depth)}${collapsed}` : '';
+        const collapsed = trimDisplayWhitespace(collapseDisplayWhitespace(value));
+        return collapsed ? `${'  '.repeat(depth)}${escapeHtmlText(collapsed)}` : '';
     }
 
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
@@ -79,7 +115,7 @@ function serializeNodeForDisplay(node, depth = 0) {
     const indent = '  '.repeat(depth);
     if (PRESERVE_HTML_TAGS.has(tag)) return indent + serializePreservingWhitespace(node, true);
     const attrs = Array.from(node.attributes)
-        .map((attr) => `${attr.name}="${attr.value.replace(/"/g, '&quot;')}"`)
+        .map((attr) => `${attr.name}="${escapeHtmlText(attr.value).replace(/"/g, '&quot;')}"`)
         .join(' ');
     const openTag = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
 
@@ -94,7 +130,7 @@ function serializeNodeForDisplay(node, depth = 0) {
 
     const inlineOnly = children.every(isInlineDisplayNode);
     if (inlineOnly) {
-        const inlineContent = children.map((child) => serializeInlineNode(child)).join('').trim();
+        const inlineContent = trimDisplayWhitespace(children.map((child) => serializeInlineNode(child)).join(''));
         return `${indent}${openTag}${inlineContent}</${tag}>`;
     }
 
@@ -107,14 +143,14 @@ function serializeNodeForDisplay(node, depth = 0) {
 
 function serializeInlineNode(node) {
     if (node.nodeType === Node.TEXT_NODE) {
-        return (node.textContent || '').replace(/\s+/g, ' ');
+        return escapeHtmlText(collapseDisplayWhitespace(node.textContent || ''));
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
 
     const tag = node.tagName.toLowerCase();
     if (PRESERVE_HTML_TAGS.has(tag)) return node.outerHTML;
     const attrs = Array.from(node.attributes)
-        .map((attr) => `${attr.name}="${attr.value.replace(/"/g, '&quot;')}"`)
+        .map((attr) => `${attr.name}="${escapeHtmlText(attr.value).replace(/"/g, '&quot;')}"`)
         .join(' ');
     const openTag = attrs ? `<${tag} ${attrs}>` : `<${tag}>`;
 
@@ -132,7 +168,7 @@ export function formatHtmlModeTextarea() {
     const htmlEl = document.getElementById('noteContentHtml');
     if (!htmlEl) return;
 
-    const formatted = formatHtmlForDisplay(htmlEl.value);
+    const formatted = formatHtmlForDisplay(htmlEl.value, { cleanDivs: true });
     htmlEl.value = formatted;
     state.htmlModeRawHtml = formatted;
 }

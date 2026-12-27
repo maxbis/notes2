@@ -2,7 +2,7 @@
 // API configuration: allowed HTML tags and attributes
 
 $ALLOWED_TAGS = [
-    'h1', 'h2', 'h3', 'h4',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'p', 'br', 'b', 'i', 'strong', 'em', 'u',
     'li', 'ol', 'ul',
     'blockquote', 'hr',
@@ -31,6 +31,8 @@ $ALLOWED_ATTRS_BY_TAG = [
     'h2' => ['class'],
     'h3' => ['class'],
     'h4' => ['class'],
+    'h5' => ['class'],
+    'h6' => ['class'],
     'b' => [],
     'i' => [],
     'strong' => [],

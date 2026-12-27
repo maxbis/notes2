@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>HTML Format cleanup checks</title>
+<button id="htmlModeBtn">HTML</button>
+<button id="formatHtmlBtn">Format</button>
+<div id="noteContent" contenteditable="true"></div>
+<textarea id="noteContentHtml" hidden></textarea>
+<pre id="results"></pre>
+<script type="module">
+import { formatHtmlForDisplay, formatHtmlModeTextarea, getEditorHtml, setEditorHtml, setHtmlMode } from '../public/js/editor.js';
+
+const source = document.querySelector('#noteContentHtml');
+const editor = document.querySelector('#noteContent');
+const button = document.querySelector('#formatHtmlBtn');
+const results = document.querySelector('#results');
+button.addEventListener('click', formatHtmlModeTextarea);
+function check(ok, label) {
+    results.textContent += (ok ? 'PASS ' : 'FAIL ') + label + '\n';
+    if (!ok) throw Error(label);
+}
+function parse(html) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    return template.content;
+}
+function format(html) {
+    source.value = html;
+    button.click();
+    return parse(source.value);
+}
+
+const introduction = '<div><div><h2><div>Introductie</div></h2><p>Voorbeeld PL (template)</p><p>Tegeltje</p></div></div>';
+setEditorHtml(introduction);
+setHtmlMode(true);
+check(parse(source.value).querySelectorAll('div').length === 3 && getEditorHtml() === introduction, 'Opening HTML mode preserves original divs');
+check(parse(formatHtmlForDisplay(introduction)).querySelectorAll('div').length === 3, 'Display formatting alone preserves original divs');
+button.click();
+let content = parse(source.value);
+check(!content.querySelector('div') && content.querySelector('h2')?.textContent === 'Introductie'
+    && Array.from(content.querySelectorAll('p'), node => node.textContent).join('|') === 'Voorbeeld PL (template)|Tegeltje', 'Format removes redundant outer and heading wrappers');
+check(getEditorHtml() === source.value, 'Cleanup updates canonical HTML used for saving');
+const cleaned = source.value;
+button.click();
+check(source.value === cleaned, 'Repeated Format is stable');
+setHtmlMode(false);
+check(!editor.querySelector('div') && editor.querySelector('h2')?.textContent === 'Introductie', 'Rich-text mode uses cleaned HTML');
+setHtmlMode(true);
+
+content = format('<div class="indent-1"><div><p>Indented</p></div></div>'
+    + '<div style="color:red">Styled</div><div id="target" data-note="keep">Target</div>');
+check(content.querySelectorAll('div').length === 3 && content.querySelector('.indent-1 > p')
+    && content.querySelector('[style="color:red"]') && content.querySelector('#target')?.dataset.note === 'keep', 'Preserves div attributes and removes redundant wrappers inside them');
+
+content = format('<div><div>First</div><div>Second</div></div><div><br></div><div>&nbsp;</div>');
+check(content.querySelectorAll('div').length === 4 && content.children[0].textContent === 'First'
+    && content.children[1].textContent === 'Second' && content.children[2].querySelector('br')
+    && content.children[3].textContent === '\u00a0', 'Preserves separate text lines and blank lines');
+
+content = format('<h2><div></div><div>Heading</div></h2><h3><div>Line one</div><div>Line two</div></h3>');
+check(!content.querySelector('h2 div') && content.querySelector('h2').textContent === 'Heading'
+    && content.querySelectorAll('h3 div').length === 2, 'Removes empty wrappers while preserving multiline headings');
+const stable = source.value;
+button.click();
+check(source.value === stable, 'Empty sibling cleanup reaches stable HTML in one click');
+content = format('<div><p>&lt;div&gt; &amp; text&nbsp;with&nbsp;spaces</p><a href="/?x=1&amp;copy=2" title="&quot;quoted&quot; &amp; &lt;text&gt;">Link</a></div>');
+check(content.querySelector('p')?.textContent === '<div> & text\u00a0with\u00a0spaces'
+    && !content.querySelector('p div') && content.querySelector('a')?.getAttribute('href') === '/?x=1&copy=2'
+    && content.querySelector('a')?.title === '"quoted" & <text>', 'Formatting preserves escaped text, nonbreaking spaces and attribute values');
+
+content = format('<details open><summary><h2><div>Section</div></h2></summary><div><p>Body</p></div></details>'
+    + '<ul class="todo-list"><li class="todo-item" data-todo-id="todo-12345678"><span class="todo-checkbox" contenteditable="false">☐</span><div>Task</div></li></ul>'
+    + '<table><tbody><tr><td><div>Cell</div></td></tr></tbody></table>');
+check(content.querySelector('details[open] > summary > h2')?.textContent === 'Section'
+    && content.querySelector('details > p') && !content.querySelector('summary div'), 'Preserves disclosure structure and cleans its wrappers');
+check(content.querySelector('li[data-todo-id="todo-12345678"] > .todo-checkbox')?.getAttribute('contenteditable') === 'false'
+    && content.querySelector('li > div')?.textContent === 'Task' && content.querySelector('td')?.textContent === 'Cell', 'Preserves todo metadata, line boundaries and table contents');
+
+const code = '<pre><code class="language-html">  &lt;div&gt;\n\n\t<div>literal structure</div>\n</code></pre>'
+    + '<pre>\n\n  indented\n</pre><p>Inline <code><div>literal div</div></code></p>';
+source.value = '<div>' + code + '</div>';
+const beforeCode = Array.from(parse(source.value).querySelectorAll('pre, p code'), node => node.outerHTML).join('');
+button.click();
+content = parse(source.value);
+check(Array.from(content.querySelectorAll('pre, p code'), node => node.outerHTML).join('') === beforeCode, 'Code markup, whitespace, entities and leading pre newlines remain unchanged');
+results.textContent += 'DONE\n';
+</script>

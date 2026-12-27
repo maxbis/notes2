@@ -50,13 +50,17 @@ try {
     setEditorHtml('<p>Second</p>');
     check(preview.textContent === 'Second', 'Switching notes updates preview');
     setViewMode(false);
-    const disclosure = '<details open onclick="bad()"><summary onmouseover="bad()">Virtual Host</summary><pre><code class="language-nginx">server {\n    listen 80;\n}</code></pre><script>bad()<\/script></details>';
+    const disclosure = '<details open onclick="bad()"><summary onmouseover="bad()"><h2><div>Virtual Host</div></h2></summary><pre><code class="language-nginx">server {\n    listen 80;\n}</code></pre><script>bad()<\/script></details>';
     setEditorHtml(disclosure);
     const disclosureDraft = getEditorHtml();
     setViewMode(true);
     const details = preview.querySelector('details');
     check(details?.open && details.querySelector('summary').textContent === 'Virtual Host'
         && details.querySelector('code').textContent.includes('listen 80;'), 'Disclosure and nested code survive preview');
+    check(getComputedStyle(details.querySelector('summary h2')).display === 'inline-block'
+        && !details.querySelector('summary').isContentEditable, 'Preview heading stays inline and read-only');
+    check(details.querySelector('summary').getBoundingClientRect().height
+        <= details.querySelector('summary h2').getBoundingClientRect().height + 8, 'Nested heading div does not put preview title below arrow');
     check(!details.querySelector('script') && !preview.querySelector('[onclick], [onmouseover]'), 'Disclosure preview strips unsafe content');
     details.querySelector('summary').click();
     check(!details.open, 'Summary collapses disclosure');

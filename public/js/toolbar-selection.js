@@ -2,6 +2,7 @@
 import { isMobileLayout } from './utils.js';
 import { isHtmlMode } from './state.js';
 import { isSelectionInTodoList } from './todos.js';
+import { getSectionHeading, getSummarySection } from './collapsible-section.js';
 
 let trackChanges = null;
 let showLinkDialog = null;
@@ -376,6 +377,16 @@ export function updateToolbarState() {
     const selection = window.getSelection();
     const anchorNode = selection && selection.anchorNode ? selection.anchorNode : null;
     const isInEditor = document.activeElement === editor || (anchorNode && editor.contains(anchorNode));
+    const sectionButton = document.getElementById('collapsibleSectionBtn');
+    const isSummary = isInEditor && !!getSummarySection(editor);
+    setButtonEnabled(sectionButton, isInEditor && (isSummary || !!getSectionHeading(editor)));
+    if (sectionButton) {
+        const label = isSummary ? 'Remove collapsible section' : 'Make heading section collapsible';
+        sectionButton.title = label;
+        sectionButton.setAttribute('aria-label', label);
+        sectionButton.setAttribute('aria-pressed', String(isSummary));
+        sectionButton.classList.toggle('active', isSummary);
+    }
     if (isInEditor) saveEditorSelection();
     if (!isInEditor) return;
 

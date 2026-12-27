@@ -188,7 +188,8 @@
 }
 
 .editor-content h4,
-.editor-content h5 {
+.editor-content h5,
+.editor-content h6 {
     margin: 0.6rem 0 0.4rem;
     font-size: 1rem;
     font-weight: 600;
@@ -197,6 +198,24 @@
 }
 
 .editor-content h4 { color: #253b50; }
+
+.editor-content summary > :is(h1, h2, h3, h4, h5, h6) {
+    display: inline-block;
+    max-width: calc(100% - 1.5em);
+    margin: 0;
+}
+
+.editor-content summary { cursor: pointer; }
+
+/* Chromium and WebKit otherwise make summary and its heading read-only,
+   even inside a contenteditable editor. Keep the override out of previews. */
+.editor-content[contenteditable="true"] summary {
+    -webkit-user-modify: read-write;
+}
+
+.editor-content[contenteditable="true"] [contenteditable="false"] summary {
+    -webkit-user-modify: read-only;
+}
 
 .editor-content p { margin: 0.65rem 0; }
 

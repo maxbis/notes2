@@ -36,6 +36,8 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
    - the canonical raw HTML when HTML mode is active
    - the live `innerHTML` when rich-text mode is active
 4. `formatHtmlForDisplay()` pretty-prints HTML for readability in HTML mode without changing the semantic content being saved.
+   - The explicit **Format** button also removes attribute-free redundant `div` wrappers: empty containers, wrappers around block elements, and a sole wrapper inside a heading or another block container.
+   - Divs with attributes, divs that separate text into lines, blank lines represented by `div > br`, and all markup inside `pre` or `code` are retained. Entering HTML mode alone does not run cleanup.
 5. `toolbar.js` remains the public import surface. Selection and caret helpers live in `toolbar-selection.js`; `setupFormattingToolbar()` lives in `toolbar-setup.js`. The toolbar applies inline formatting, headings, lists, indentation classes, block structure changes, links, and utility insertions.
    - Todo-list formatting converts selected lines or an existing bullet list into todo items.
    - each todo receives a stable ID and creation timestamp in its saved HTML
@@ -55,6 +57,11 @@ Explain how the note editor manages rich-text content, HTML mode, formatting con
    - printing waits for images before calling `window.print()`
 
 ## Edge Cases/Failure Modes
+
+- The desktop “Make heading section collapsible” action is enabled for a selection contained in an H1–H6 heading outside an existing disclosure, list item, or table. It retains the heading inside `summary` and includes subsequent content until the next heading of the same or higher level, or the end of the note. Existing disclosures are treated as complete blocks. New sections start expanded; summary headings stay inline with the arrow in edit and view modes.
+- Inside a summary containing a heading, the same button is active and changes to “Remove collapsible section.” It unwraps that disclosure and its summary, retaining the heading, inline formatting, body, and nested disclosures. Headings in the disclosure body do not create nested sections.
+- Both directions use a native editing transaction for single-step undo/redo. A temporary inline text anchor lets replacement begin outside the browser's native summary editing restrictions; it is removed from live content, including when undo restores it. The editor overrides WebKit's default read-only summary style while read-only previews retain normal disclosure behavior.
+- Replacement inserts each top-level block atomically and restores its attributes immediately, so toggling adds no transport `div` wrappers. Existing authored wrappers remain intact. Summary headings use an inline block so a heading containing its own `div` still sits beside the disclosure arrow, including when it is the first heading or follows an empty paragraph.
 
 - When the editor becomes visually empty:
   - toolbar logic restores a safe default block structure so Enter and block commands keep working

@@ -2,6 +2,7 @@
 import { escapeHtml } from './utils.js';
 import { isHtmlMode } from './state.js';
 import { handleSmartPaste } from './smart-paste.js';
+import { toggleSectionCollapsible } from './collapsible-section.js';
 import {
     clearTodoFormattingForSelection,
     normalizeTodoItems,
@@ -658,6 +659,9 @@ export function setupFormattingToolbar() {
     bindClickIfExists('h3Btn', () => applyBlock('h3', true));
     bindClickIfExists('clearFormatBtn', () => clearFormatting());
     bindClickIfExists('preBtn', togglePre);
+    bindClickIfExists('collapsibleSectionBtn', () => {
+        if (toggleSectionCollapsible(getEditorElement())) focusEditorAndSync();
+    });
 
     // Mobile overflow menu buttons (same actions)
     bindClickIfExists('h1BtnMobile', (e) => {

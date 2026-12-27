@@ -48,7 +48,7 @@ function sanitize_note_html($html, $allowedTags, $allowedAttrsByTag, $forbiddenT
     $allowedSet['small'] = true;
     $allowedSet['span'] = true;
     $forbiddenSet = array_fill_keys(array_map('strtolower', $forbiddenTags), true);
-    $indentClassTags = array_fill_keys(['div', 'p', 'h1', 'h2', 'h3', 'h4', 'li', 'blockquote', 'pre', 'td', 'th'], true);
+    $indentClassTags = array_fill_keys(['div', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'pre', 'td', 'th'], true);
     $allowedStaticClasses = [
         'ul' => ['todo-list' => true],
         'li' => ['todo-item' => true],

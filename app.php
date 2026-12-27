@@ -221,6 +221,11 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
                         <button class="toolbar-btn wp-icon-button" id="h1Btn" title="Heading 1 (;1)" aria-label="Heading 1">H1</button>
                         <button class="toolbar-btn wp-icon-button" id="h2Btn" title="Heading 2 (;2)" aria-label="Heading 2">H2</button>
                         <button class="toolbar-btn wp-icon-button" id="h3Btn" title="Heading 3 (;3)" aria-label="Heading 3">H3</button>
+                        <button class="toolbar-btn wp-icon-button" id="collapsibleSectionBtn" type="button" title="Make heading section collapsible" aria-label="Make heading section collapsible" aria-pressed="false" disabled>
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="m3 5 3 3 3-3M12 6h9M5 12h16M5 17h16"/>
+                            </svg>
+                        </button>
                         <button class="toolbar-btn wp-icon-button" id="clearFormatBtn" title="Clear formatting (;0)" aria-label="Clear formatting">
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="m15 4 5 5-9 9H6l-3-3L15 4Z"/>
@@ -315,7 +320,7 @@ $appVersion = (string) filemtime(__DIR__ . '/public/app.js');
 
                     <div class="toolbar-group desktop-only toolbar-group-utility" role="group" aria-label="Utilities">
                         <button class="toolbar-btn wp-icon-button" id="htmlModeBtn" title="Edit HTML" aria-label="Edit HTML">HTML</button>
-                        <button class="toolbar-btn wp-icon-button" id="formatHtmlBtn" title="Reformat HTML" aria-label="Reformat HTML" hidden>Format</button>
+                        <button class="toolbar-btn wp-icon-button" id="formatHtmlBtn" title="Format HTML and remove redundant divs" aria-label="Format HTML and remove redundant divs" hidden>Format</button>
                     </div>
                 </div>
                 <div class="editor-body">

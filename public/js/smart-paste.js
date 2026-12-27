@@ -1,7 +1,7 @@
 import { convertMarkdownToHtml, hasMeaningfulHtmlContent, looksLikeMarkdown } from './markdown-import.js';
 
 const ALLOWED_TAGS = new Set([
-    'h1', 'h2', 'h3', 'h4',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
     'p', 'b', 'i', 'strong', 'em', 'u',
     'li', 'ol', 'ul',
     'blockquote', 'hr',

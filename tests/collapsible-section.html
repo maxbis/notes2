@@ -1,0 +1,151 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Collapsible section checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<body class="wp-theme">
+<button id="collapsibleSectionBtn" disabled>Make heading section collapsible</button>
+<button id="bulletListBtn" hidden></button><button id="numberedListBtn" hidden></button>
+<button id="insertDateBtn" hidden></button><button id="insertCheckmarkBtn" hidden></button>
+<div id="noteContent" class="editor-content" contenteditable="true"></div>
+<pre id="results"></pre>
+<script type="module">
+import { initToolbar, updateToolbarState } from '../public/js/toolbar-selection.js';
+import { setupFormattingToolbar } from '../public/js/toolbar-setup.js';
+import state from '../public/js/state.js';
+
+const editor = document.querySelector('#noteContent');
+const button = document.querySelector('#collapsibleSectionBtn');
+const results = document.querySelector('#results');
+let changes = 0;
+initToolbar({ trackChanges: () => changes++ });
+setupFormattingToolbar();
+function check(ok, label) {
+    results.textContent += (ok ? 'PASS ' : 'FAIL ') + label + '\n';
+    if (!ok) throw Error(label);
+}
+function select(selector) {
+    editor.focus();
+    const range = document.createRange();
+    range.selectNodeContents(editor.querySelector(selector));
+    range.collapse(false);
+    window.getSelection().removeAllRanges();
+    window.getSelection().addRange(range);
+    updateToolbarState();
+}
+function convert(html, selector = 'h2') {
+    editor.innerHTML = html;
+    select(selector);
+    check(!button.disabled, 'Heading enables desktop action');
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    button.click();
+    return editor.querySelector('details');
+}
+const original = '<h2><em>Virtual Host</em></h2><p>Intro</p><h3>Nested</h3>'
+    + '<ul><li>Item</li></ul><pre><code>server {\n    listen 80;\n}</code></pre>'
+    + '<h2>Next</h2><p>Outside</p>';
+let details = convert(original, 'h2 em');
+check(details?.open && details.querySelector('summary > h2 > em')?.textContent === 'Virtual Host', 'Preserves heading and inline formatting inside expanded summary');
+check(details.querySelector('h3') && details.querySelector('li') && details.querySelector('code').textContent.includes('\n    listen 80;'), 'Includes lower headings, lists and code without changing whitespace');
+check(details.querySelector('pre').outerHTML === '<pre><code>server {\n    listen 80;\n}</code></pre>', 'Preserves complete code block exactly');
+check(details.nextElementSibling?.textContent === 'Next' && details.parentElement.lastElementChild.textContent === 'Outside', 'Stops before same-level heading');
+check(changes === 1 && !button.disabled && button.getAttribute('aria-pressed') === 'true'
+    && button.title === 'Remove collapsible section', 'Tracks conversion and offers reverse action in summary');
+check(getComputedStyle(details.querySelector('h2')).display === 'inline-block'
+    && getComputedStyle(details.querySelector('h2')).marginTop === '0px', 'Heading stays inline with disclosure arrow');
+const converted = editor.innerHTML;
+document.execCommand('undo');
+check(editor.innerHTML === original, 'Undo restores original section');
+document.execCommand('redo');
+check(editor.innerHTML === converted, 'Redo restores collapsible section');
+check(editor.querySelector('details').isContentEditable && !editor.querySelector('[contenteditable="false"]'), 'Redo leaves section editable');
+select('summary em');
+check(!button.disabled && button.getAttribute('aria-pressed') === 'true', 'Summary selection enables removal');
+button.click();
+check(!editor.querySelector('details, summary') && editor.querySelector('h2 em')?.textContent === 'Virtual Host', 'Reverse action restores formatted heading');
+check(editor.querySelector('pre').outerHTML === '<pre><code>server {\n    listen 80;\n}</code></pre>'
+    && editor.querySelector('h3') && editor.querySelector('li') && editor.textContent.endsWith('NextOutside'), 'Unwrapping preserves body and following section');
+check(!button.disabled && button.getAttribute('aria-pressed') === 'false'
+    && button.title === 'Make heading section collapsible', 'Restored heading offers conversion again');
+const unwrapped = editor.innerHTML;
+document.execCommand('undo');
+check(editor.innerHTML === converted, 'Undo restores wrapped section');
+document.execCommand('redo');
+check(editor.innerHTML === unwrapped, 'Redo restores unwrapped section');
+document.execCommand('undo');
+check(editor.innerHTML === converted, 'Repeated undo restores wrapper without editing anchors');
+document.execCommand('redo');
+check(editor.innerHTML === unwrapped, 'Repeated redo restores content without editing anchors');
+check(unwrapped === original, 'Round trip does not introduce wrapper divs');
+
+const introduction = '<h2><div>Introductie</div></h2><p>Voorbeeld PL (template)</p><p>Tegeltje</p>';
+for (const prefix of ['', '<p><br></p>', '<p></p>']) {
+    const fixture = prefix + introduction;
+    editor.innerHTML = fixture;
+    for (let cycle = 0; cycle < 3; cycle++) {
+        select('h2 div');
+        button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+        button.click();
+        const summary = editor.querySelector('summary');
+        const title = summary.querySelector('h2');
+        check(title.innerHTML === '<div>Introductie</div>' && getComputedStyle(title).display === 'inline-block'
+            && summary.getBoundingClientRect().height <= title.getBoundingClientRect().height + 8,
+            'Nested div heading stays on arrow line, including first heading and leading empty paragraph');
+        check(editor.querySelectorAll('div').length === 1 && editor.firstElementChild.tagName === (prefix ? 'P' : 'DETAILS'),
+            'Creating section adds no transport wrappers and retains leading paragraph');
+        select('summary h2 div');
+        button.click();
+        check(editor.innerHTML === fixture && !editor.querySelector('[data-section-edit-block], [contenteditable="false"]'),
+            'Repeated wrap/unwrap preserves supplied HTML exactly');
+        document.execCommand('undo');
+        check(editor.querySelector('details') && editor.querySelectorAll('div').length === 1, 'Undo restores section without adding divs');
+        document.execCommand('redo');
+        check(editor.innerHTML === fixture, 'Redo restores supplied HTML without adding divs');
+    }
+}
+const authoredWrapper = '<div class="indent-1">' + introduction + '</div>';
+editor.innerHTML = authoredWrapper;
+select('h2 div');
+button.click();
+select('summary h2 div');
+button.click();
+check(editor.innerHTML === authoredWrapper, 'Keeps existing authored wrappers and heading divs');
+details = convert('<h3>Section</h3><p>Body</p><h4>Child</h4><p>More</p><h1>Parent</h1>', 'h3');
+check(details.nextElementSibling?.tagName === 'H1' && details.querySelector('h4'), 'Stops at higher-level heading');
+details = convert('<p>Before</p><h4>Last</h4><p>To end</p>', 'h4');
+check(details === details.parentElement.lastElementChild && details.lastElementChild.textContent === 'To end', 'Includes content to end of note');
+details = convert('<h2>Empty section</h2><h2>Next</h2>');
+check(details.children.length === 1 && details.nextElementSibling.tagName === 'H2', 'Handles adjacent headings');
+details = convert('<div><h2>Wrapped</h2><p>First</p></div><div><p>Second</p><h2>Next</h2><p>Outside</p></div>');
+check(details.textContent.includes('First') && details.textContent.includes('Second')
+    && !details.textContent.includes('Next') && editor.textContent.includes('Outside'), 'Respects boundary across wrapper elements');
+details = convert('<h5>Five</h5><h6>Six</h6><p>Body</p><h4>Stop</h4>', 'h5');
+check(details.querySelector('summary > h5') && details.querySelector('h6') && details.nextElementSibling.tagName === 'H4', 'Supports all six heading levels');
+select('details h6');
+check(button.disabled, 'Does not create nested sections');
+editor.innerHTML = '<details><summary><h4><strong>Closed</strong></h4></summary><p>Hidden body</p>'
+    + '<details open><summary><h5>Nested</h5></summary><pre><code>nested code</code></pre></details></details>';
+select('summary h4 strong');
+check(!button.disabled && button.title === 'Remove collapsible section', 'Closed summary offers removal');
+const closedOriginal = editor.innerHTML;
+button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+button.click();
+check(editor.querySelectorAll('details').length === 1 && editor.querySelector('h4 strong')?.textContent === 'Closed'
+    && editor.querySelector('p')?.textContent === 'Hidden body' && editor.querySelector('code')?.textContent === 'nested code', 'Unwraps closed section while retaining nested section and hidden content');
+document.execCommand('undo');
+check(editor.innerHTML === closedOriginal && !editor.querySelector('details').open, 'Undo restores closed disclosure exactly');
+document.execCommand('redo');
+select('details summary h5');
+button.click();
+check(!editor.querySelector('details, summary') && editor.querySelector('h5')?.textContent === 'Nested'
+    && editor.querySelector('code')?.textContent === 'nested code', 'Can remove a nested disclosure independently');
+select('h4');
+state.isHtmlMode = true;
+updateToolbarState();
+check(button.disabled, 'Disabled in HTML source mode');
+state.isHtmlMode = false;
+editor.innerHTML = '<p>Plain text</p>';
+select('p');
+check(button.disabled, 'Disabled outside a heading');
+results.textContent += 'DONE\n';
+</script>
