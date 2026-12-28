@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Integration tests for POST /api/notes.
+ * Integration tests for GET and POST /api/notes.
  *
  * Required environment variables:
  * - NOTES_TEST_BASE_URL (for example http://127.0.0.1:8765)
@@ -15,8 +15,9 @@ declare(strict_types=1);
 
 $testBaseUrl = rtrim((string) getenv('NOTES_TEST_BASE_URL'), '/');
 $token = (string) getenv('NOTES_API_TOKEN');
-if ($testBaseUrl === '' || $token === '') {
-    fwrite(STDERR, "Set NOTES_TEST_BASE_URL and NOTES_API_TOKEN before running this test.\n");
+$readToken = (string) getenv('NOTES_READ_API_TOKEN');
+if ($testBaseUrl === '' || $token === '' || $readToken === '' || $readToken === $token) {
+    fwrite(STDERR, "Set NOTES_TEST_BASE_URL and distinct NOTES_API_TOKEN and NOTES_READ_API_TOKEN before running this test.\n");
     exit(2);
 }
 
@@ -51,6 +52,7 @@ function request(string $url, string $method, ?string $body = null, array $heade
         'status' => $status,
         'body' => $bodyText,
         'json' => json_decode($bodyText, true),
+        'headers' => $responseHeaders,
     ];
 }
 
@@ -154,8 +156,87 @@ try {
         assert_true(!str_contains($response['body'], $token), 'the API token is absent from error responses');
     }
 
-    $get = request($testBaseUrl . '/api/notes', 'GET');
-    assert_true($get['status'] === 405, 'non-POST methods return 405');
+    $read = static function (array $params = [], ?string $auth = null) use ($testBaseUrl, $readToken): array {
+        return request($testBaseUrl . '/api/notes?' . http_build_query($params), 'GET', null,
+            $auth === '' ? [] : ['Authorization: ' . ($auth ?? 'Bearer ' . $readToken)]);
+    };
+    foreach (['', 'Bearer wrong-token', 'Basic placeholder', 'Bearer ' . $token] as $auth) {
+        $denied = $read(['id' => $hashId], $auth);
+        assert_true($denied['status'] === 401 && ($denied['json']['error']['code'] ?? '') === 'unauthorized', 'GET requires the read Bearer token');
+    }
+    $readWrite = api_request($testBaseUrl, $token, '{}', 'Bearer ' . $readToken);
+    assert_true($readWrite['status'] === 401, 'the read token cannot authorize POST');
+    foreach (['PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as $method) {
+        $unsupported = request($testBaseUrl . '/api/notes', $method, null, ['Authorization: Bearer ' . $readToken]);
+        assert_true($unsupported['status'] === 405, "$method remains unsupported");
+    }
+    $single = $read(['id' => $hashId]);
+    assert_true($single['status'] === 200 && $single['json']['note'] === [
+        'id' => $hashId, 'title' => 'ROC. ' . $title, 'content_html' => $content,
+        'content_text' => 'Studievoortgang Alles op schema.', 'tags' => [],
+        'updated_at' => $single['json']['note']['updated_at'],
+        'url' => $valid['json']['note']['url'],
+    ], 'GET returns only documented single-note fields with readable text');
+    $missing = $read(['id' => str_repeat('Z', 22)]);
+    assert_true($missing['status'] === 404 && ($missing['json']['error']['code'] ?? '') === 'not_found', 'missing notes return a safe 404');
+    foreach ([['limit' => '0'], ['limit' => '101'], ['limit' => '1.5'], ['limit' => ['x']],
+        ['q' => ['x']], ['q' => str_repeat('x', 201)], ['q' => "\xff"], ['q' => "a\0b"],
+        ['cursor' => 'bad'], ['tags' => ['x']], ['tags' => 'x,,y'], ['tags' => str_repeat('x', 65)],
+        ['tags' => implode(',', range(1, 11))], ['id' => ''], ['id' => ['x']],
+        ['id' => $hashId, 'q' => 'x'], ['view' => 'list'], ['debug' => '1']] as $params) {
+        $bad = $read($params);
+        assert_true($bad['status'] === 400 && ($bad['json']['error']['code'] ?? '') === 'invalid_parameters', 'invalid GET parameters return consistent JSON');
+    }
+    $tag = 'fixture-' . $unique;
+    $stmtTag = $conn->prepare('INSERT INTO note_tags (note_id, tag) SELECT id, ? FROM notes WHERE hash_id IN (?, ?)');
+    $stmtTag->bind_param('sss', $tag, $hashId, $unsafeHashId);
+    $stmtTag->execute();
+    $stmtTag2 = $conn->prepare('INSERT INTO note_tags (note_id, tag) SELECT id, ? FROM notes WHERE hash_id = ?');
+    $secondTag = 'second-' . $unique;
+    $stmtTag2->bind_param('ss', $secondTag, $hashId);
+    $stmtTag2->execute();
+    $page1 = $read(['tags' => $tag, 'limit' => '1']);
+    $page2 = $read(['tags' => $tag, 'limit' => '1', 'cursor' => $page1['json']['next_cursor']]);
+    $ids = array_merge(array_column($page1['json']['notes'], 'id'), array_column($page2['json']['notes'], 'id'));
+    sort($ids); $expectedIds = [$hashId, $unsafeHashId]; sort($expectedIds);
+    assert_true($ids === $expectedIds && $page1['json']['has_more'] === true
+        && $page2['json']['has_more'] === false && $page2['json']['next_cursor'] === null, 'pagination returns each filtered note exactly once');
+    $filtered = $read(['tags' => $tag . ',' . $secondTag]);
+    assert_true(array_column($filtered['json']['notes'], 'id') === [$hashId], 'tag filtering requires every selected tag');
+    foreach ([$unique, 'schema', $secondTag] as $query) {
+        $search = $read(['q' => $query, 'tags' => $tag]);
+        assert_true(in_array($hashId, array_column($search['json']['notes'], 'id'), true), 'search matches title, body or tags');
+    }
+    $longContent = '<p>' . str_repeat('intro ', 80) . 'needle-' . $unique . ' &amp; readable</p>';
+    $updateFixture = $conn->prepare('UPDATE notes SET content = ? WHERE hash_id = ?');
+    $updateFixture->bind_param('ss', $longContent, $hashId);
+    $updateFixture->execute();
+    $matching = $read(['q' => 'needle-' . $unique, 'tags' => $tag]);
+    assert_true(count($matching['json']['notes']) === 1
+        && str_contains($matching['json']['notes'][0]['excerpt'], 'needle-' . $unique)
+        && !str_contains($matching['json']['notes'][0]['excerpt'], '<p>')
+        && mb_strlen($matching['json']['notes'][0]['excerpt']) <= 182, 'bounded excerpts include matches beyond the stored preview');
+    $unauthBrowser = request($testBaseUrl . '/api.php?view=list', 'GET', null, ['Authorization: Bearer ' . $readToken]);
+    assert_true($unauthBrowser['status'] === 403, 'the read token does not bypass browser cookie authentication');
+    $empty = $read(['q' => 'absent-' . $unique]);
+    assert_true($empty['json']['notes'] === [] && !$empty['json']['has_more'], 'empty search returns an empty page');
+    $badCursor = $read(['tags' => $secondTag, 'cursor' => $page1['json']['next_cursor']]);
+    assert_true($badCursor['status'] === 400, 'cursors are bound to search filters');
+    foreach ([$single, $page1, $missing, $badCursor, $readWrite, $valid] as $response) {
+        assert_true(str_contains(strtolower(implode(' ', $response['headers'])), 'cache-control: no-store'), 'authenticated responses cannot be cached');
+        assert_true(!str_contains($response['body'], $token) && !str_contains($response['body'], $readToken), 'neither token is exposed');
+    }
+    assert_true(array_keys($page1['json']['notes'][0]) === ['id', 'title', 'excerpt', 'tags', 'updated_at', 'url'], 'search exposes only documented fields');
+
+
+    $beforeDelete = $read(['tags' => $tag, 'limit' => '1']);
+    $deletedId = $beforeDelete['json']['notes'][0]['id'];
+    $deleteFixture = $conn->prepare('DELETE FROM notes WHERE hash_id = ?');
+    $deleteFixture->bind_param('s', $deletedId);
+    $deleteFixture->execute();
+    $afterDelete = $read(['tags' => $tag, 'limit' => '1', 'cursor' => $beforeDelete['json']['next_cursor']]);
+    assert_true($afterDelete['status'] === 200 && count($afterDelete['json']['notes']) === 1
+        && $afterDelete['json']['notes'][0]['id'] !== $deletedId, 'deleting a cursor anchor does not break pagination');
 
     $cookie = (string) getenv('NOTES_TEST_VALIDATION_COOKIE');
     if ($cookie === '') {
@@ -211,7 +292,7 @@ try {
     $logFile = (string) getenv('NOTES_TEST_LOG_FILE');
     if ($logFile !== '' && is_file($logFile)) {
         $log = (string) file_get_contents($logFile);
-        assert_true(!str_contains($log, $token), 'the API token is absent from server logs');
+        assert_true(!str_contains($log, $token) && !str_contains($log, $readToken), 'the API token is absent from server logs');
     } else {
         echo "SKIP: NOTES_TEST_LOG_FILE was not provided; server-log token assertion skipped.\n";
     }

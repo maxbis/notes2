@@ -35,7 +35,7 @@ $db = new mysqli('127.0.0.1', getenv('NOTES_TEST_USER') ?: 'root',
     getenv('NOTES_TEST_PASSWORD') ?: '', getenv('NOTES_TEST_DB') ?: 'notes');
 $db->set_charset('utf8mb4');
 // Shadow the application's tables for this connection only.
-foreach (['notes', 'note_tags', 'settings'] as $table) {
+foreach (['notes', 'note_tags', 'settings', 'note_versions'] as $table) {
     $db->query("CREATE TEMPORARY TABLE fixture_$table LIKE $table");
     $db->query("CREATE TEMPORARY TABLE $table LIKE fixture_$table");
 }

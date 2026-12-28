@@ -57,13 +57,13 @@ function load_note_tags_map(mysqli $conn, array $noteIds): array {
     $placeholders = implode(',', array_fill(0, count($noteIds), '?'));
     $types = str_repeat('i', count($noteIds));
     $stmt = $conn->prepare("SELECT note_id, tag FROM note_tags WHERE note_id IN ($placeholders) ORDER BY tag ASC");
-    if (!$stmt) __notes_db_fail($conn, 'prepare: select tags map');
+    if (!$stmt) throw new NotesNoteStorageException('prepare: select tags map');
     $bindValues = [$types];
     foreach ($noteIds as $index => $noteId) {
         $bindValues[] = &$noteIds[$index];
     }
     call_user_func_array([$stmt, 'bind_param'], $bindValues);
-    if (!$stmt->execute()) __notes_db_fail($conn, 'execute: select tags map');
+    if (!$stmt->execute()) throw new NotesNoteStorageException('execute: select tags map');
 
     $map = [];
     if (method_exists($stmt, 'get_result')) {

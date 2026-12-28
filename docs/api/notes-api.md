@@ -9,7 +9,7 @@ Describe the HTTP entrypoint, request routing, and the note-oriented API contrac
 The [browser API client](../public/js/browser-api.md) calls the cookie-authenticated handlers. They share [browser_json.php](../../api/browser_json.php) for decoding write bodies and emitting JSON. Invalid JSON and scalar bodies receive HTTP 400. The external endpoint keeps its own authentication, payload limits and error format.
 
 - API entrypoint: `/Users/maxbisschop/dev/www/notes2/api.php`
-- External write API implementation: `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
+- External API implementation: `/Users/maxbisschop/dev/www/notes2/api/external_notes.php`
 - Environment loader: `/Users/maxbisschop/dev/www/notes2/api/environment.php`
 - Shared note creation: `/Users/maxbisschop/dev/www/notes2/api/note_create.php`
 - External public entrypoint: `/Users/maxbisschop/dev/www/notes2/public/api/notes.php`
@@ -84,7 +84,7 @@ The [browser API client](../public/js/browser-api.md) calls the cookie-authentic
    - it is separate from the cookie-authenticated browser API
    - it accepts only the fields `title`, `content_html`, and optional `group`
    - an existing process `NOTES_API_TOKEN` takes precedence; otherwise the application loads it from the project-root `.env`
-   - only `NOTES_API_TOKEN` is read from `.env`, and the loaded value is compared with `hash_equals`
+   - only the allowlisted `NOTES_API_TOKEN` and `NOTES_READ_API_TOKEN` variables can be read from `.env`; process values take precedence independently, and authentication uses `hash_equals`
    - `.env` must not be world-readable and remains excluded from Git
    - requests must use HTTPS and the exact `Bearer <token>` authorization scheme
    - `group` may be one segment or `Parent.Subgroup`, up to 40 characters
@@ -144,7 +144,7 @@ The [browser API client](../public/js/browser-api.md) calls the cookie-authentic
   - it returns `413 payload_too_large`
 
 - When an external request uses an unsupported method:
-  - it returns `405 method_not_allowed` and advertises `Allow: POST`
+  - it returns `405 method_not_allowed` and advertises `Allow: GET, POST`
 
 - When metadata-list `limit` is malformed or outside 1 through 100:
   - the API returns `400`
@@ -156,7 +156,7 @@ The [browser API client](../public/js/browser-api.md) calls the cookie-authentic
   - shared database error helpers emit JSON error responses
 
 - When a note is missing:
-  - single-note GETs return `{"error":"Note not found"}`
+  - browser single-note GETs return `{"error":"Note not found"}`; external GET returns HTTP 404 with `not_found`
   - pin updates and standard updates can return `404`
 
 - When the client omits `expected_version` on a normal update:
@@ -198,3 +198,82 @@ The [browser API client](../public/js/browser-api.md) calls the cookie-authentic
 - `/Users/maxbisschop/dev/www/notes2/docs/js/note-groups.md`
 - `/Users/maxbisschop/dev/www/notes2/tests/notes_pagination.php`
 - `/Users/maxbisschop/dev/www/notes2/tests/note_moves.php`
+
+
+## External read API: GET /api/notes
+
+GET uses **only** `NOTES_READ_API_TOKEN`; POST retains `NOTES_API_TOKEN`. Both require HTTPS and exact `Authorization: Bearer <token>` authentication before note queries. Browser `api.php` retains its validation-cookie gate; neither external token bypasses that gate. Configure different token values: identical configured values disable POST. No nginx route or URL change is required, and no MCP connector is included.
+
+The shared [note_read.php](../../api/note_read.php) implements browser and external search, all-tags filtering, pagination, contextual excerpts and single-note retrieval. The external adapter explicitly selects response fields and excludes sharing tokens, numeric database IDs, version metadata and server settings. All external responses, including errors and POST responses, carry `Cache-Control: no-store, private`, `Pragma: no-cache` and `Vary: Authorization`.
+
+| Parameter | Contract |
+| --- | --- |
+| `q` | Optional substring across title, full stored HTML and tags, browser collation semantics; whitespace normalized; maximum 200 characters / 800 input bytes. |
+| `tags` | Optional comma-separated tags; maximum 10, each nonempty and at most 64 characters, maximum 2600 input bytes. Lowercased, whitespace-normalized, deduplicated and sorted; every selected tag must match. |
+| `limit` | Digits, 1–100 inclusive, at most three input characters; default 50. |
+| `cursor` | Optional encrypted continuation from the preceding response, at most 512 characters; use unchanged search filters. Bound to normalized q/tags and current read token. |
+| `id` | Alternative to all search parameters: exactly 22 ASCII letters/digits, the public hash ID. |
+
+Unknown parameters, arrays, malformed UTF-8, control characters, empty/oversized tags, incompatible `id` parameters and invalid cursors return `400 invalid_parameters`. An empty query lists the collection. Empty results return `notes: []`, `has_more: false`, `next_cursor: null`.
+
+Results sort by pinned status, update time and database sort ID descending, matching the browser. The external cursor encrypts and authenticates the existing browser sort key using OpenSSL AES-256-GCM; it never exposes its numeric ID. Deleting the anchor note does not break continuation. Concurrent edits may move a note before the cursor; restart the search for a fresh view. Token rotation invalidates outstanding cursors. Browser and external cursors are not interchangeable. Cursors are stateless and have no expiry separate from token rotation.
+
+Search response (HTTP 200):
+
+```json
+{
+  "ok": true,
+  "notes": [{
+    "id": "AbCdEf0123456789GhIjKl",
+    "title": "ROC. Planning",
+    "excerpt": "De planning voor volgende week.",
+    "tags": ["werk"],
+    "updated_at": "2026-12-28 10:30:00",
+    "url": "https://notes.example.com/app.php?note=AbCdEf0123456789GhIjKl"
+  }],
+  "next_cursor": null,
+  "has_more": false,
+  "query": {"q": "planning", "tags": ["werk"], "limit": 20}
+}
+```
+
+Matching excerpts use full content and contain at most 180 characters plus leading/trailing ellipses. Title-only or tag-only matches fall back to the content preview. Without q, the usual stored preview is used. HTML entities are decoded and whitespace is normalized. Titles retain the stored group prefix. Timestamps retain the database format/timezone (no UTC suffix).
+
+Single-note response (HTTP 200):
+
+```json
+{"ok":true,"note":{"id":"AbCdEf0123456789GhIjKl","title":"ROC. Planning","content_html":"<p>De planning.</p>","content_text":"De planning.","tags":["werk"],"updated_at":"2026-12-28 10:30:00","url":"https://notes.example.com/app.php?note=AbCdEf0123456789GhIjKl"}}
+```
+
+Plain text is derived from the entire stored HTML, separating blocks, stripping tags, decoding entities and collapsing whitespace. A single-note response returns the existing full stored body; page sizes are bounded to 100 summaries with bounded excerpts.
+
+Request examples:
+
+```sh
+curl --get 'https://notes.example.com/api/notes' \
+  -H 'Authorization: Bearer YOUR_NOTES_READ_TOKEN' \
+  --data-urlencode 'q=planning' --data-urlencode 'tags=werk' --data-urlencode 'limit=20'
+curl --get 'https://notes.example.com/api/notes' \
+  -H 'Authorization: Bearer YOUR_NOTES_READ_TOKEN' \
+  --data-urlencode 'q=planning' --data-urlencode 'tags=werk' --data-urlencode 'cursor=RETURNED_CURSOR'
+curl --get 'https://notes.example.com/api/notes' \
+  -H 'Authorization: Bearer YOUR_NOTES_READ_TOKEN' \
+  --data-urlencode 'id=AbCdEf0123456789GhIjKl'
+```
+
+Errors consistently use `{"ok":false,"error":{"code":"not_found","message":"Note not found."}}`. Status/code pairs include `400 https_required`, `400 invalid_parameters`, `401 unauthorized`, `404 not_found`, `405 method_not_allowed`, `500 api_not_configured` and `500 internal_error`. Internal exceptions never enter responses. The read token has collection-wide access; protect it like private note data.
+
+## Ubuntu configuration and verification
+
+Keep the existing write token and add an independently generated read token to the protected project-root `.env` (outside `public/`):
+
+```dotenv
+NOTES_API_TOKEN=YOUR_EXISTING_WRITE_TOKEN
+NOTES_READ_API_TOKEN=YOUR_NEW_READ_TOKEN
+```
+
+Generate values independently with `openssl rand -hex 32`. Make `.env` readable by the PHP-FPM owner/group only, for example `sudo chown DEPLOY_USER:www-data .env` and `sudo chmod 640 .env`. Do not overwrite existing configuration. A missing read token disables GET without requiring the write token to change. No `.env` reload is needed unless tokens are supplied as PHP-FPM process variables; update those pool variables and reload the installed PHP-FPM service if applicable.
+
+Install/verify PHP-FPM, `php-mysql` (mysqli/mysqlnd), `php-xml` (DOM), `php-mbstring`, and PHP OpenSSL support. The existing schema/preview migrations are prerequisites; no new migration is needed. Retain the existing [nginx routing](../public/nginx-document-root.md), ensure PHP sees the trusted TLS status and Authorization header, and do not cache authenticated API responses in an upstream proxy.
+
+Run `php tests/environment_test.php`, `php tests/external_notes_guards.php`, `php tests/notes_pagination.php` and the HTTP integration suite using the local-only commands in [README](../../README.md#ubuntu-installeren-en-lokaal-controleren). The guard tests need no database. Pagination tests use connection-local temporary tables. Integration tests need a local configured database, a local browser validation key and distinct placeholder tokens; fixture notes are removed afterward. Never run these fixture-creating tests against production.

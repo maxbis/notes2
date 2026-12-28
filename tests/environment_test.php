@@ -40,6 +40,23 @@ try {
         'an existing process environment token takes precedence'
     );
 
+    putenv('NOTES_READ_API_TOKEN');
+    file_put_contents($envPath, "export NOTES_READ_API_TOKEN='read-placeholder'\nIGNORED_VARIABLE=secret\n");
+    assert_environment(notes_load_api_token_from_dotenv($testRoot, 'NOTES_READ_API_TOKEN')
+        && getenv('NOTES_READ_API_TOKEN') === 'read-placeholder'
+        && getenv('NOTES_API_TOKEN') === 'process-token'
+        && getenv('IGNORED_VARIABLE') === false, 'read token loads independently and unrelated variables are ignored');
+    file_put_contents($envPath, "NOTES_READ_API_TOKEN=other-placeholder\n");
+    assert_environment(notes_load_api_token_from_dotenv($testRoot, 'NOTES_READ_API_TOKEN')
+        && getenv('NOTES_READ_API_TOKEN') === 'read-placeholder', 'read process token takes precedence');
+    foreach (["NOTES_READ_API_TOKEN=one\nNOTES_READ_API_TOKEN=two\n", "NOTES_READ_API_TOKEN=\n", "NOTES_READ_API_TOKEN='white space'\n"] as $invalid) {
+        putenv('NOTES_READ_API_TOKEN');
+        file_put_contents($envPath, $invalid);
+        $rejected = false;
+        try { notes_load_api_token_from_dotenv($testRoot, 'NOTES_READ_API_TOKEN'); }
+        catch (RuntimeException $e) { $rejected = true; }
+        assert_environment($rejected, 'invalid or duplicate read token is rejected');
+    }
     putenv('NOTES_API_TOKEN');
     chmod($envPath, 0644);
     $insecureRejected = false;
@@ -50,6 +67,7 @@ try {
     }
     assert_environment($insecureRejected, 'a world-readable .env file is rejected');
 } finally {
+    putenv('NOTES_READ_API_TOKEN');
     putenv('NOTES_API_TOKEN');
     if (is_file($envPath)) {
         unlink($envPath);

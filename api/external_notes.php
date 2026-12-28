@@ -59,26 +59,51 @@ function handle_external_notes_request(): void
 {
     global $ALLOWED_TAGS, $ALLOWED_ATTRS_BY_TAG, $FORBIDDEN_TAGS;
 
+    header('Cache-Control: no-store, private');
+    header('Pragma: no-cache');
+    header('Vary: Authorization');
+
     if (!notes_external_is_https()) {
         notes_external_error(400, 'https_required', 'This endpoint requires HTTPS.');
     }
 
     $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-    if ($method !== 'POST') {
-        header('Allow: POST');
-        notes_external_error(405, 'method_not_allowed', 'Only POST is allowed.');
+    if (!in_array($method, ['GET', 'POST'], true)) {
+        header('Allow: GET, POST');
+        notes_external_error(405, 'method_not_allowed', 'Only GET and POST are allowed.');
     }
 
-    notes_load_api_token_from_dotenv(dirname(__DIR__));
-    $expectedToken = getenv('NOTES_API_TOKEN');
+    $tokenName = $method === 'GET' ? 'NOTES_READ_API_TOKEN' : 'NOTES_API_TOKEN';
+    notes_load_api_token_from_dotenv(dirname(__DIR__), $tokenName);
+    $expectedToken = getenv($tokenName);
     if (!is_string($expectedToken) || $expectedToken === '') {
-        notes_external_error(500, 'api_not_configured', 'The notes write API is not configured.');
+        notes_external_error(500, 'api_not_configured', 'The requested notes API is not configured.');
+    }
+
+    // Fail closed if configuration accidentally gives the read token write authority.
+    if ($method === 'POST') {
+        try {
+            notes_load_api_token_from_dotenv(dirname(__DIR__), 'NOTES_READ_API_TOKEN');
+        } catch (RuntimeException $e) {
+            // An absent or invalid optional read configuration must not break
+            // the existing write API. GET still fails closed on that config.
+        }
+        $readToken = getenv('NOTES_READ_API_TOKEN');
+        if (is_string($readToken) && $readToken !== '' && hash_equals($expectedToken, $readToken)) {
+            notes_external_error(500, 'api_not_configured', 'The requested notes API is not configured.');
+        }
     }
 
     $authorization = notes_external_authorization_header();
     if (preg_match('/^Bearer ([^\s]+)$/', $authorization, $matches) !== 1
         || !hash_equals($expectedToken, $matches[1])) {
         notes_external_error(401, 'unauthorized', 'Invalid or missing API token.');
+    }
+
+    if ($method === 'GET') {
+        require_once __DIR__ . '/external_notes_read.php';
+        notes_external_read($expectedToken);
+        return;
     }
 
     $contentType = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));

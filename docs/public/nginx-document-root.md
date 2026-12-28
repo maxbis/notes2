@@ -32,7 +32,11 @@ Deploy Notes where nginx serves the project's `public/` directory.
    ```
 
 7. Keep `/api/notes.php` as an internal implementation path; trusted clients use `/api/notes`.
-8. Pass HTTPS state to PHP so `$_SERVER['HTTPS']` is set for TLS requests; the external write endpoint rejects requests when PHP cannot verify HTTPS.
+8. Pass HTTPS state to PHP so `$_SERVER['HTTPS']` is set for TLS requests; the external GET/POST endpoint rejects requests when PHP cannot verify HTTPS.
+
+The existing route supports authenticated GET and POST without changes. Preserve query strings during the rewrite and forward `Authorization` to PHP-FPM (normally supplied by nginx's FastCGI request-header handling; if your setup strips it, use `fastcgi_param HTTP_AUTHORIZATION $http_authorization;` in the PHP location). Preserve trusted HTTPS status via the deployment's existing TLS/FastCGI settings. The app deliberately ignores client-supplied `X-Forwarded-Proto`. Disable any upstream cache for this endpoint and honor its `Cache-Control: no-store, private` response.
+
+On Ubuntu, configure the separate `NOTES_READ_API_TOKEN` alongside the existing write token in the protected project-root `.env`, outside `public/`. Use distinct values and owner/group permissions such as `640`. See [API configuration](../api/notes-api.md#ubuntu-configuration-and-verification). No new nginx location, database migration or production configuration change is part of this source change.
 
 ## Edge Cases/Failure Modes
 

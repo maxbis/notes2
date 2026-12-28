@@ -2,16 +2,19 @@
 declare(strict_types=1);
 
 /**
- * Load NOTES_API_TOKEN from a project-root .env file when the process
+ * Load a Notes API token from a project-root .env file when the process
  * environment does not already provide it.
  *
- * Only this one variable is read; this is intentionally not a general dotenv
- * implementation. The file may be owner- or group-readable, but never
+ * Only the two explicitly allowed API token variables may be read. This is
+ * intentionally not a general dotenv implementation. The file may be owner- or group-readable, but never
  * world-readable.
  */
-function notes_load_api_token_from_dotenv(string $projectRoot): bool
+function notes_load_api_token_from_dotenv(string $projectRoot, string $name = 'NOTES_API_TOKEN'): bool
 {
-    $existing = getenv('NOTES_API_TOKEN');
+    if (!in_array($name, ['NOTES_API_TOKEN', 'NOTES_READ_API_TOKEN'], true)) {
+        throw new InvalidArgumentException('Unsupported API token name.');
+    }
+    $existing = getenv($name);
     if (is_string($existing) && $existing !== '') {
         return true;
     }
@@ -40,11 +43,11 @@ function notes_load_api_token_from_dotenv(string $projectRoot): bool
         if ($line === '' || str_starts_with($line, '#')) {
             continue;
         }
-        if (preg_match('/^(?:export\s+)?NOTES_API_TOKEN\s*=\s*(.*)$/', $line, $matches) !== 1) {
+        if (preg_match('/^(?:export\s+)?' . preg_quote($name, '/') . '\s*=\s*(.*)$/', $line, $matches) !== 1) {
             continue;
         }
         if ($token !== null) {
-            throw new RuntimeException('NOTES_API_TOKEN is defined more than once in .env.');
+            throw new RuntimeException($name . ' is defined more than once in .env.');
         }
 
         $value = trim($matches[1]);
@@ -56,7 +59,7 @@ function notes_load_api_token_from_dotenv(string $projectRoot): bool
             }
         }
         if ($value === '' || preg_match('/\s/', $value) === 1) {
-            throw new RuntimeException('NOTES_API_TOKEN in .env must be a non-empty value without whitespace.');
+            throw new RuntimeException($name . ' in .env must be a non-empty value without whitespace.');
         }
         $token = $value;
     }
@@ -65,8 +68,8 @@ function notes_load_api_token_from_dotenv(string $projectRoot): bool
         return false;
     }
 
-    if (!putenv('NOTES_API_TOKEN=' . $token)) {
-        throw new RuntimeException('NOTES_API_TOKEN could not be loaded into the process environment.');
+    if (!putenv($name . '=' . $token)) {
+        throw new RuntimeException($name . ' could not be loaded into the process environment.');
     }
     return true;
 }
