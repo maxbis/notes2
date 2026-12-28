@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Collapsible section scroll checks</title>
+<link rel="stylesheet" href="../public/warm-paper/warm-paper.css">
+<link rel="stylesheet" href="../public/style.css">
+<style>
+body.wp-theme { display: block; height: auto; overflow: auto; }
+#pageBefore, #pageAfter { height: 500px; }
+#panel { width: 720px; height: 600px; overflow: auto; }
+#noteContent { height: 320px; flex: none; }
+</style>
+<body class="wp-theme">
+<button id="collapsibleSectionBtn" disabled>Make heading section collapsible</button>
+<button id="bulletListBtn" hidden></button><button id="numberedListBtn" hidden></button>
+<button id="insertDateBtn" hidden></button><button id="insertCheckmarkBtn" hidden></button>
+<div id="pageBefore"></div>
+<div id="panel"><div id="panelBefore"></div><div id="noteContent" class="editor-content" contenteditable="true"></div><div id="panelAfter"></div></div>
+<div id="pageAfter"></div>
+<pre id="results"></pre>
+<script type="module">
+import { initToolbar, updateToolbarState } from '../public/js/toolbar-selection.js';
+import { setupFormattingToolbar } from '../public/js/toolbar-setup.js';
+const editor = document.querySelector('#noteContent');
+const panel = document.querySelector('#panel');
+const button = document.querySelector('#collapsibleSectionBtn');
+const results = document.querySelector('#results');
+initToolbar({ trackChanges() {} });
+setupFormattingToolbar();
+const frame = () => new Promise(requestAnimationFrame);
+function check(ok, label) {
+    results.textContent += (ok ? 'PASS ' : 'FAIL ') + label + '\n';
+    if (!ok) throw Error(label);
+}
+function target() { return editor.querySelector('#target'); }
+function selectHeading() {
+    editor.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNodeContents(target());
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    updateToolbarState();
+}
+async function clickToggle() {
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+    button.click();
+    await frame();
+    await frame();
+}
+const paragraphs = (label, count) => Array.from({ length: count }, (_, i) => `<p>${label} ${i}</p>`).join('');
+const before = paragraphs('Before', 60);
+const body = paragraphs('Body', 30);
+const after = '<h2>Following section</h2>' + paragraphs('After', 60);
+for (const mode of ['editor', 'nested', 'page']) {
+    editor.style.height = mode === 'page' ? 'auto' : '320px';
+    editor.style.overflow = mode === 'page' ? 'visible' : 'auto';
+    panel.style.height = mode === 'page' ? 'auto' : mode === 'nested' ? '420px' : '600px';
+    panel.style.overflow = mode === 'page' ? 'visible' : 'auto';
+    document.querySelector('#panelBefore').style.height = mode === 'nested' ? '300px' : '0';
+    document.querySelector('#panelAfter').style.height = mode === 'nested' ? '300px' : '0';
+    const original = before + '<h2 id="target"><em>Target heading</em></h2>' + body + after;
+    editor.innerHTML = original;
+    selectHeading();
+    if (mode === 'page') {
+        window.scrollTo(0, target().getBoundingClientRect().top + window.scrollY - 180);
+    } else {
+        editor.scrollTop += target().getBoundingClientRect().top - editor.getBoundingClientRect().top - 100;
+        panel.scrollTop = mode === 'nested' ? 250 : 0;
+        window.scrollTo(0, 400);
+    }
+    await frame();
+    const top = target().getBoundingClientRect().top;
+    const scrollTop = editor.scrollTop;
+    const panelTop = panel.scrollTop;
+    const pageTop = window.scrollY;
+    check(mode === 'page' ? pageTop > 1000 : scrollTop > 1000, `${mode}: starts partway through long note`);
+    await clickToggle();
+    check(editor.querySelector('details') && !editor.querySelector('details').open, `${mode}: new section starts collapsed`);
+    check(Math.abs(target().getBoundingClientRect().top - top) < 1
+        && Math.abs(panel.scrollTop - panelTop) < 1 && Math.abs(window.scrollY - pageTop) < 1,
+        `${mode}: conversion preserves visible heading and outer scroll positions`);
+    check(document.activeElement === editor && target().contains(window.getSelection().anchorNode), `${mode}: caret remains in visible summary`);
+    await clickToggle();
+    check(!editor.querySelector('details, summary') && editor.innerHTML === original, `${mode}: reverse toggle restores original heading and content`);
+    check(Math.abs(target().getBoundingClientRect().top - top) < 1
+        && Math.abs(panel.scrollTop - panelTop) < 1 && Math.abs(window.scrollY - pageTop) < 1,
+        `${mode}: reverse toggle preserves visible heading and outer scroll positions`);
+}
+editor.style.height = '320px';
+editor.style.overflow = 'auto';
+panel.style.height = '600px';
+panel.style.overflow = 'auto';
+editor.innerHTML = before + '<h2 id="target">Last section</h2>' + body;
+selectHeading();
+editor.scrollTop += target().getBoundingClientRect().top - editor.getBoundingClientRect().top - 100;
+window.scrollTo(0, 400);
+await clickToggle();
+check(!editor.querySelector('details').open && editor.scrollTop > 0, 'End of note: collapsed section does not jump to the beginning');
+check(target().getBoundingClientRect().top >= editor.getBoundingClientRect().top
+    && target().getBoundingClientRect().bottom <= editor.getBoundingClientRect().bottom, 'End of note: heading remains visible when scroll position is clamped');
+results.textContent += 'DONE\n';
+</script>

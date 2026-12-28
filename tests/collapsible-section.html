@@ -45,7 +45,7 @@ const original = '<h2><em>Virtual Host</em></h2><p>Intro</p><h3>Nested</h3>'
     + '<ul><li>Item</li></ul><pre><code>server {\n    listen 80;\n}</code></pre>'
     + '<h2>Next</h2><p>Outside</p>';
 let details = convert(original, 'h2 em');
-check(details?.open && details.querySelector('summary > h2 > em')?.textContent === 'Virtual Host', 'Preserves heading and inline formatting inside expanded summary');
+check(details && !details.open && details.querySelector('summary > h2 > em')?.textContent === 'Virtual Host', 'Preserves heading and inline formatting inside collapsed summary');
 check(details.querySelector('h3') && details.querySelector('li') && details.querySelector('code').textContent.includes('\n    listen 80;'), 'Includes lower headings, lists and code without changing whitespace');
 check(details.querySelector('pre').outerHTML === '<pre><code>server {\n    listen 80;\n}</code></pre>', 'Preserves complete code block exactly');
 check(details.nextElementSibling?.textContent === 'Next' && details.parentElement.lastElementChild.textContent === 'Outside', 'Stops before same-level heading');
@@ -110,6 +110,13 @@ button.click();
 select('summary h2 div');
 button.click();
 check(editor.innerHTML === authoredWrapper, 'Keeps existing authored wrappers and heading divs');
+const existingClosed = '<h2>Section</h2><p>Body</p><h2>Following</h2><details><summary><h3>Existing</h3></summary><p>Keep first</p><p>Keep last</p></details>';
+details = convert(existingClosed);
+check(!details.open && !editor.querySelectorAll('details')[1].open
+    && editor.querySelectorAll('details')[1].lastElementChild.textContent === 'Keep last', 'Creation preserves existing closed sections and their hidden trailing paragraphs');
+select('summary h2');
+button.click();
+check(editor.innerHTML === existingClosed, 'Reverse toggle preserves unrelated closed sections exactly');
 details = convert('<h3>Section</h3><p>Body</p><h4>Child</h4><p>More</p><h1>Parent</h1>', 'h3');
 check(details.nextElementSibling?.tagName === 'H1' && details.querySelector('h4'), 'Stops at higher-level heading');
 details = convert('<p>Before</p><h4>Last</h4><p>To end</p>', 'h4');

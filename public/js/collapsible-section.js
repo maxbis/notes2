@@ -89,7 +89,6 @@ export function makeSectionCollapsible(editor) {
     const summaryHeading = content.querySelector(headings);
     summaryHeading.remove();
     const details = document.createElement('details');
-    details.open = true;
     const summary = document.createElement('summary');
     summary.append(summaryHeading);
     details.append(summary, content);
@@ -111,5 +110,51 @@ export function makeSectionCollapsible(editor) {
 }
 
 function replaceEditorDraft(editor, draft, headingIndex) {
-    return replaceEditorBlocks(editor, editor.firstChild, editor.lastChild, draft.innerHTML, headings, headingIndex);
+    const heading = editor.querySelectorAll(headings)[headingIndex];
+    const scrollports = [];
+    for (let node = editor; node && node !== document.scrollingElement; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (node === editor || /(auto|scroll|hidden)/.test(style.overflowY)) {
+            scrollports.push({
+                node,
+                left: node.scrollLeft,
+                offset: heading.getBoundingClientRect().top - node.getBoundingClientRect().top
+            });
+        }
+    }
+    const windowX = window.scrollX;
+    const windowY = window.scrollY;
+    // Native insertion can trim hidden trailing paragraphs. Insert visible
+    // bodies, then restore each section's intended state before returning.
+    const disclosures = Array.from(draft.querySelectorAll('details'));
+    const openAttributes = disclosures.map(node => node.getAttribute('open'));
+    for (const node of disclosures) node.open = true;
+    const changed = replaceEditorBlocks(editor, editor.firstChild, editor.lastChild, draft.innerHTML, headings, headingIndex);
+    if (!changed) return false;
+
+    Array.from(editor.querySelectorAll('details')).forEach((node, index) => {
+        const open = openAttributes[index];
+        if (open == null) node.removeAttribute('open');
+        else node.setAttribute('open', open);
+    });
+    const restoredHeading = editor.querySelectorAll(headings)[headingIndex];
+    const restorePosition = () => {
+        // Restore from the inner editor outward. Anchor to the heading rather
+        // than a scroll percentage, since collapsed content changes the height.
+        for (const { node, left, offset } of scrollports) {
+            node.scrollTop += restoredHeading.getBoundingClientRect().top - node.getBoundingClientRect().top - offset;
+            node.scrollLeft = left;
+        }
+        window.scrollTo(windowX, windowY);
+    };
+    editor.focus({ preventScroll: true });
+    restorePosition();
+    // Native selection changes can scroll again during rendering. Only restore
+    // if this is still the same heading and the user has not moved the caret.
+    requestAnimationFrame(() => {
+        const selection = window.getSelection();
+        if (editor.contains(restoredHeading) && document.activeElement === editor
+            && restoredHeading.contains(selection?.anchorNode)) restorePosition();
+    });
+    return true;
 }
