@@ -1,4 +1,4 @@
--- MariaDB. Select the empty Notes database before installing.
+-- MariaDB. Select the empty Notes database before installing..
 CREATE TABLE IF NOT EXISTS notes (
     id INT NOT NULL AUTO_INCREMENT,
     hash_id VARCHAR(22) NOT NULL,
