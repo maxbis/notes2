@@ -1,12 +1,12 @@
 # Remote read-only Notes MCP
 
-The endpoint is `https://notes.qool.ovh/mcp`, with no trailing slash. This source change is implemented and tested locally only. It has not been deployed and production connectivity has not been verified. No personal Codex configuration, existing local connector, notes skill, REST implementation, browser authentication, or note-creation code was changed.
+The canonical endpoint is `https://notes.qool.ovh/mcp/`, including the trailing slash. The directory entrypoint `public/mcp/index.php` loads `public/mcp.php`, matching the existing `/api/notes/` wrapper pattern. Always configure the exact canonical URL; MCP clients must not depend on redirects. Deployment and verification steps are below.
 
 ## Protocol and dependencies
 
 Runtime: PHP 8.2+ with DOM, mbstring, mysqli/mysqlnd, OpenSSL and the existing Notes database/schema. Composer locks the official `mcp/sdk` at **0.10.0** and Nyholm PSR-7 at the resolved lockfile version. Run `composer install --no-dev --prefer-dist --optimize-autoloader` when building a release and `composer check-platform-reqs --no-dev` on the target PHP runtime. Ship root `vendor/` with the full app; it must stay outside the `public/` document root. Existing `public/vendor/` contains browser assets and is unrelated. Use a current Composer 2 release; the local Composer executable reported that it was outdated, so no Composer executable was upgraded as part of this task.
 
-The [official SDK](https://github.com/modelcontextprotocol/php-sdk) is maintained jointly with the PHP Foundation/Symfony, but remains pre-1.0/experimental. Review upgrades and rerun interoperability tests before changing the lockfile. Its native sessionless HTTP transport suits PHP-FPM, so no custom JSON-RPC dispatcher, persistent PHP daemon, Node runtime, Redis or writable session directory is needed in production. Node and Python are development/test tooling only. The PHP app has no runtime dependency on `notes-mcp`.
+The [official SDK](https://github.com/modelcontextprotocol/php-sdk) is maintained jointly with the PHP Foundation/Symfony, but remains pre-1.0/experimental. Review upgrades and rerun interoperability tests before changing the lockfile. Its native sessionless HTTP transport suits PHP-FPM, so no custom JSON-RPC dispatcher, persistent PHP daemon, Node runtime, Redis or writable session directory is needed in production. Node and Python are development/test tooling only. Codex connects directly to PHP; no local Node MCP connector is required. The credential helper is separate from the server.
 
 The installed client is **codex-cli 0.180.0-alpha.5.1**. The matching public [Codex source](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5/codex-rs/Cargo.toml) uses RMCP 3.14.0; its [protocol modes](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5/codex-rs/rmcp-client/src/protocol_mode.rs) distinguish discovery from legacy initialization. We serve the **2025-11-25** handshake revision, with the newer protocol era disabled explicitly. Unsupported initialize versions receive a counteroffer of 2025-11-25. This is intentionally a small, read-only handshake server; compatibility with the actual installed binary is covered by the isolated app-server test, not inferred solely from current documentation.
 
@@ -20,7 +20,7 @@ Transport follows the [2025-11-25 Streamable HTTP specification](https://modelco
 
 ## Tools and safeguards
 
-Exactly `search_notes(query, tags?, cursor?, limit?)` and `get_note(id)` are registered. Published schemas match the standalone connector; extra text refinements enforce UTF-8/control-character, query/tag and cursor limits before reading the database. Both tools have `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`.
+Exactly `search_notes(query, tags?, cursor?, limit?)` and `get_note(id)` are registered. The published tool names, argument schemas and results preserve the original connector contract; extra text refinements enforce UTF-8/control-character, query/tag and cursor limits before reading the database. Both tools have `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: true`.
 
 Search returns `{ok, notes, has_more, next_cursor, query}` with `id`, `title`, `excerpt`, `tags`, `updated_at`, `url` for each note. Retrieval returns `{ok, note}` with `id`, `title`, `content_text`, `tags`, `updated_at`, `url`; no `content_html`. Each success includes the same object as `structuredContent` and serialized text. Missing notes and execution failures are `isError` tool results. Envelope, method and schema errors use JSON-RPC errors; HTTP auth/transport failures use the appropriate 4xx/5xx. Database/configuration exception messages are never returned or logged by the MCP handlers.
 
@@ -44,70 +44,25 @@ Install PHP extensions above, Python 3, Node 24+ and MariaDB tools (`mariadbd`, 
 
 Tests cover initialization/counteroffers, version headers, ping, notifications, discovery, exact tool schemas/annotations, both tools with the official TypeScript MCP HTTP client, and both tools/discovery through the installed Codex app-server using a temporary `CODEX_HOME`. They also cover missing/invalid/write-token auth, Origin/Host, HTTPS spoofing rejection, methods/content negotiation, malformed/oversized requests, search/tag filters, pagination, missing notes, input errors, database failure redaction and no-store headers. The existing REST integration suite verifies writes/sanitization, read/write separation and cookie-authenticated browser creation, plus environment and auth guard tests. These are HTTP/API regression checks, not a visual browser review or nginx/FPM deployment test.
 
-## Nginx and PHP-FPM deployment configuration
+## Directory routing and PHP-FPM deployment
 
-These are proposed changes only. The live vhost and FPM pool have not been inspected. Keep the existing root pointed at the release's `public/` directory, preserve other routes, and use **the existing FPM socket/upstream** in `fastcgi_pass` below. `/run/php/php8.3-fpm.sock` is the concrete Ubuntu PHP 8.3 example, not a verified production path. Add these exact-match locations to the TLS server; do not create a `public/mcp/` directory or rely on a front-controller fallback:
+Deploy `public/mcp/index.php` alongside `public/mcp.php` and the full app. The existing nginx `public/` document root, directory index handling and PHP-FPM location serve `/mcp/` just like `/api/notes/`. No dedicated nginx location or service reload is required on the current deployment. Do not retain earlier exact-match rules that reject `/mcp/` if you installed those proposed rules elsewhere.
 
-```nginx
-location = /mcp {
-    client_max_body_size 16k;
-    error_page 413 = @notes_mcp_too_large;
-    include fastcgi_params;
-    fastcgi_param SCRIPT_FILENAME $document_root/mcp.php;
-    fastcgi_param SCRIPT_NAME /mcp.php;
-    fastcgi_param HTTPS on;
-    fastcgi_param HTTP_AUTHORIZATION $http_authorization;
-    fastcgi_pass unix:/run/php/php8.3-fpm.sock;
-    fastcgi_request_buffering on;
-    fastcgi_buffering on;
-    fastcgi_cache off;
-    fastcgi_intercept_errors off;
-    fastcgi_read_timeout 30s;
-    fastcgi_hide_header Cache-Control;
-    add_header Cache-Control "no-store, private" always;
-}
+Use the trailing slash in every MCP client and smoke test. A request to `/mcp` may receive nginx's directory redirect; clients should connect directly to `/mcp/` so authentication and POST semantics do not depend on redirect behavior. The directory wrapper enters the MCP handler directly, without the browser login gate.
 
-location @notes_mcp_too_large {
-    default_type application/json;
-    add_header Cache-Control "no-store, private" always;
-    return 413 '{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request is too large."}}';
-}
+Install the production dependencies pinned in `composer.lock` into root `vendor/`, outside `public/`. The wrapper does not replace the SDK. No FPM pool changes are needed when the existing PHP runtime satisfies Composer's platform checks and FPM can read `vendor/` and the protected `.env`.
 
-location = /mcp/ {
-    add_header Cache-Control "no-store, private" always;
-    return 404;
-}
-
-location = /mcp.php {
-    add_header Cache-Control "no-store, private" always;
-    return 404;
-}
-```
-
-In the port-80 server, reject `/mcp` rather than redirecting it. If that server currently has a server-level `return 301`, move its existing redirect into `location /` so this exact location can take effect. Preserve its existing canonical HTTPS destination for all other paths:
-
-```nginx
-location = /mcp {
-    default_type application/json;
-    add_header Cache-Control "no-store, private" always;
-    return 400 '{"jsonrpc":"2.0","id":null,"error":{"code":-32000,"message":"This endpoint requires HTTPS."}}';
-}
-# Existing HTTP-to-HTTPS behavior for other paths remains in location /.
-```
-
-The exact `/mcp` FastCGI route avoids the production `/api/notes` → `/api/notes/` directory redirect. Existing REST routes are untouched. Do not redirect MCP POSTs, add slash normalization, cache them in a CDN, or run these requests through the browser login gate. Ensure the CDN/reverse proxy also bypasses caching and does not redirect this path. Preserve Authorization, Accept, Content-Type and MCP-Protocol-Version headers. With an upstream TLS terminator, derive HTTPS status only from trusted proxy configuration, and adapt `HTTPS on` to that trusted route. Do not expose a plaintext listener that sets `HTTPS on` indiscriminately.
-
-No FPM pool changes are needed if it already runs PHP 8.2+ with the extensions, can read the app/root `vendor/`, and can read the existing protected `.env`. Keep secrets outside `public/` and keep existing ownership/mode restrictions. If tokens are already supplied as process/pool environment variables, retain that mechanism; FPM's `clear_env` means shell exports alone may not reach workers. Never place tokens in nginx configuration or command arguments. No new read token, write token, session store or worker-affinity setting is required. Set `display_errors=Off` in production and retain suitable finite execution/memory limits. Reload FPM only if changing its pool/environment/extensions or to invalidate an opcode cache that does not check timestamps; perform an nginx syntax check and reload after routing changes.
+Retain existing HTTPS and Authorization forwarding. The handler rejects requests whose trusted PHP HTTPS state is absent. Existing nginx HTTP-to-HTTPS redirects may occur before PHP; clients must use HTTPS directly and must never send credentials over HTTP. The app emits no-store headers and rejects supplied Origin headers. Normal finite-response FastCGI buffering can remain enabled; no daemon, sessions, streaming worker, or SSE configuration is needed.
 
 ## Deployment and rollback checklist
 
-1. Build a reviewable release from source plus `composer.lock`, install locked production dependencies, check PHP platform requirements, and run the local suite. Keep the previous release and nginx stanza for rollback. No database migration is introduced.
+1. Build a reviewable release from source plus `composer.lock`, install locked production dependencies, check PHP platform requirements, and run the local suite against the actual directory wrapper. Keep the previous release for rollback. No database migration is introduced.
 2. Deploy the full app and root `vendor/` with existing configuration/secret files preserved, not replaced. Exclude tests/development `node_modules/` from the web server release. Do not run any fixture suite against production.
-3. Add the TLS/HTTP routing above using the existing root and FPM socket. Confirm any CDN bypass, HTTPS and Authorization forwarding. Run `nginx -t`, then reload nginx. Reload FPM only as described above.
-4. Run the read-only smoke checks below. Keep the local connector registered until they pass. Verify the browser login/editor and ordinary REST reads still work; do not create a production fixture just to test writes.
-5. Cut over Codex only after deployment verification. On failure, restore the previous nginx configuration/release and reload relevant services; no schema or data rollback is needed. Independently restore Codex's saved local `[mcp_servers.notes]` table and restart it. The standalone connector checkout remains available and unchanged.
+3. Verify `/mcp/` reaches the directory wrapper with no redirect. Confirm HTTPS, Authorization forwarding, no-store responses and any CDN bypass. Existing directory routing requires no nginx/FPM reload.
+4. Run the read-only smoke checks below before changing a working registration. Verify the browser login/editor and ordinary REST reads still work; do not create a production fixture just to test writes.
+5. Update Codex only after deployment verification. On failure, restore the previous release; no schema or data rollback is needed. The retired local connector is archived as described below if a transport rollback is needed.
 
-## Read-only production smoke test (pending deployment)
+## Read-only production smoke test
 
 On a trusted workstation install the locked dev-only MCP client with `npm ci --ignore-scripts`. Securely supply the existing read token to the process environment. Set `NOTES_SMOKE_QUERY` to one focused term known to match an existing note, then run:
 
@@ -115,36 +70,30 @@ On a trusted workstation install the locked dev-only MCP client with `npm ci --i
 node scripts/smoke_mcp.mjs
 ```
 
-This verifies HTTPS initialization/discovery and both read-only tools, refuses redirects, checks no-store, and prints only pass/fail (no titles, bodies, SQL or token). It fetches at most one matching summary and its note. It never writes. `NOTES_MCP_URL` defaults to the production URL; only HTTPS `/mcp` URLs without credentials, query strings or fragments are accepted.
+This verifies HTTPS initialization/discovery and both read-only tools, refuses redirects, checks no-store, and prints only pass/fail (no titles, bodies, SQL or token). It fetches at most one matching summary and its note. It never writes. `NOTES_MCP_URL` defaults to the production URL; only HTTPS `/mcp/` URLs without credentials, query strings or fragments are accepted.
 
-Also check, without sending a real token in an argument or URL: unauthenticated HTTPS `/mcp` returns 401 with no redirect/no-store; requests with an Origin return 403; authenticated GET/DELETE return 405; invalid versions return 400; plain HTTP `/mcp` returns 400 with no redirect. Do not use `curl -v`, shell tracing, request-header logging, or paste tokens into commands/chat. Check existing production REST and browser behavior with ordinary read actions. Real TLS, nginx/FPM permissions, deployed dependency versions, CDN behavior and production Codex access remain pending until this checklist is executed.
+Also check, without sending a real token in an argument or URL: unauthenticated HTTPS `/mcp/` returns 401 with no redirect/no-store; requests with an Origin return 403; authenticated GET/DELETE return 405; invalid versions return 400; plain HTTP requests are rejected by PHP when they reach it; existing nginx HTTP-to-HTTPS redirects may precede PHP. Do not use `curl -v`, shell tracing, request-header logging, or paste tokens into commands/chat. Check existing production REST and browser behavior with ordinary read actions. Production TLS, directory routing, dependency loading, authentication and both tool calls have been verified through the installed Codex client. Repeat applicable smoke checks after subsequent deployments.
 
-## Codex cutover preserving the `notes` name
+## Verified production configuration
 
-The official [Codex MCP guide](https://developers.openai.com/codex/mcp/) documents Streamable HTTP and `bearer_token_env_var`. Save the current local `notes` table securely as the rollback configuration. Replace that table (do not create a duplicate `notes` table or keep its stdio command/args) with:
+The directory wrapper and locked production dependencies are deployed on qool. The installed Codex client successfully discovered exactly the two read-only tools, searched production, followed a pagination cursor, and retrieved one matching note with its editor URL. No private contents or credentials were printed. No nginx/FPM changes or service reloads were required.
+
+The local `notes` registration now uses Streamable HTTP at `https://notes.qool.ovh/mcp/`. A short-lived credential-header helper reads the existing owner-only token file; no local Node MCP server or exported GUI environment variable is required:
 
 ```toml
 [mcp_servers.notes]
-url = "https://notes.qool.ovh/mcp"
-bearer_token_env_var = "NOTES_READ_API_TOKEN"
-startup_timeout_sec = 15
+url = "https://notes.qool.ovh/mcp/"
+http_headers_helper = "/opt/homebrew/bin/python3 /Users/maxbisschop/.config/notes-mcp/http_headers.py"
+startup_timeout_sec = 20
 tool_timeout_sec = 30
 ```
 
-No literal credential appears in this configuration. Make the existing read token available to **the Codex process**, not just an unrelated terminal. The existing connector documents a private `~/.config/notes-mcp/credentials.env` file (directory mode 700, file mode 600); its contents were not inspected. Node can reuse that file to launch terminal Codex without sourcing it as shell code or placing the token in argv. Obtain the absolute Codex executable path with `command -v codex`, then use a private launcher like this (replace only the executable path):
+The helper and credential file reside in `~/.config/notes-mcp/`, outside the project. This private configuration directory remains active despite its historical name; do not delete it during connector cleanup. The helper is an authentication command, not an MCP connector: Codex itself sends HTTPS requests directly to PHP. Never run the helper manually with its output displayed, because its JSON contains the Authorization header. Restart or reconnect an existing Codex session to load registration changes.
 
-```sh
-node --env-file=/Users/maxbisschop/.config/notes-mcp/credentials.env --input-type=module -e '
-  import { spawn } from "node:child_process";
-  if (!process.env.NOTES_READ_API_TOKEN) process.exit(1);
-  const child = spawn("/absolute/path/to/codex", process.argv.slice(1), {
-    stdio: "inherit", env: process.env
-  });
-  child.on("exit", code => process.exit(code ?? 1));
-  child.on("error", () => { console.error("Could not launch Codex."); process.exit(1); });
-'
-```
+## Notes skill and retired connector
 
-Run this only in a private shell without tracing; the value stays out of argv, URLs and TOML. Node's inherited environment overrides the env file, so remove a stale inherited `NOTES_READ_API_TOKEN` before launching if necessary. This is a credential-loading launcher, not a local MCP connector: Codex talks HTTPS directly to PHP. For GUI Codex, use an approved secure launcher/environment mechanism and fully restart the application so it inherits the variable; a terminal export does not modify an already-running GUI process. Do not put the value in a LaunchAgent plist or dotfile. A missing variable causes authentication failure; it is not an invitation to use the write token. No personal configuration or credential value was read or changed in this task.
+The `$notes` skill uses the registered remote `notes.search_notes` and `notes.get_note` tools for reads. It retains its existing `scripts/create_note.py` helper and separate write-token handling for note creation. Neither workflow needs the retired Node connector.
 
-After restart, verify `/mcp` discovery exposes only `notes.search_notes` and `notes.get_note`; then explicitly request a focused search and a full read, checking citations use returned titles/editor URLs. The server name and tools stay the same, so the existing notes skill's operational read workflow needs no change. Its explanatory paragraph calling the connector local, and its reconnect-local wording, become stale after cutover and should be updated separately to describe remote access with the local connector as rollback. The skill and creation helper are unchanged in this task. To roll back, restore the saved local table and restart Codex; do not delete/rebuild the existing connector as part of cutover.
+The former `/Users/maxbisschop/dev/www/notes-mcp` project has been moved intact to `/Users/maxbisschop/.codex/backups/notes-mcp-retired`. It is an inactive archive, not part of the production release or Codex's active connection. The private file `~/.config/notes-mcp/codex-notes-stdio.rollback.toml` contains the old STDIO registration updated to reference that archive. To roll back, save the active remote table, replace only `[mcp_servers.notes]` with the saved table, and restart/reconnect Codex. The credential file remains in its existing private location.
+
+Node.js dependencies in this Notes repository remain development tooling for MCP interoperability and smoke tests. They are separate from the archived local server and are still required for those tests. Keep the REST API and its read/write credentials: existing integrations and the note-creation helper still use it.

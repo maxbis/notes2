@@ -7,7 +7,7 @@ Deploy Notes where nginx serves the project's `public/` directory.
 ## Location
 
 - Document root: `/Users/maxbisschop/dev/www/notes2/public` in this checkout; use the equivalent path on the server.
-- Web entrypoints: `public/index.php`, `public/app.php`, `public/api.php`, `public/api/notes.php`, `public/login/index.php`, and `public/public/index.php`.
+- Web entrypoints: `public/index.php`, `public/app.php`, `public/api.php`, `public/api/notes.php`, `public/mcp/index.php`, `public/mcp.php`, `public/login/index.php`, and `public/public/index.php`.
 - PHP implementations and configuration: project root and `api/` and `login/` directories outside the document root.
 
 ## Inputs/Outputs
@@ -37,6 +37,8 @@ Deploy Notes where nginx serves the project's `public/` directory.
 The existing route supports authenticated GET and POST without changes. Preserve query strings during the rewrite and forward `Authorization` to PHP-FPM (normally supplied by nginx's FastCGI request-header handling; if your setup strips it, use `fastcgi_param HTTP_AUTHORIZATION $http_authorization;` in the PHP location). Preserve trusted HTTPS status via the deployment's existing TLS/FastCGI settings. The app deliberately ignores client-supplied `X-Forwarded-Proto`. Disable any upstream cache for this endpoint and honor its `Cache-Control: no-store, private` response.
 
 On Ubuntu, configure the separate `NOTES_READ_API_TOKEN` alongside the existing write token in the protected project-root `.env`, outside `public/`. Use distinct values and owner/group permissions such as `640`. See [API configuration](../api/notes-api.md#ubuntu-configuration-and-verification). No new nginx location, database migration or production configuration change is part of this source change.
+
+For remote MCP, use the canonical HTTPS URL `/mcp/`. The `public/mcp/index.php` wrapper loads `public/mcp.php` through the same directory index and PHP-FPM handling used by `/api/notes/`. Deploy the root Composer `vendor/` dependencies as well; the wrapper alone cannot provide the MCP SDK. Configure clients with the trailing slash so MCP POST requests need no redirect. See [MCP deployment and verification](../api/mcp.md).
 
 ## Edge Cases/Failure Modes
 

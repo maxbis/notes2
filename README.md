@@ -1,6 +1,6 @@
 # Notes
 
-Remote read-only MCP for Codex: see [implementation, local tests, nginx/FPM deployment and cutover checklist](docs/api/mcp.md). The new `/mcp` endpoint requires an explicit nginx route; production access is pending deployment and smoke testing.
+Remote read-only MCP for Codex: use `https://notes.qool.ovh/mcp/`. The `public/mcp/index.php` directory wrapper uses the same routing pattern as `/api/notes/`, without a dedicated nginx route. See [implementation, tests, deployment and cutover checklist](docs/api/mcp.md).
 
 Een kleine webapplicatie voor het schrijven, ordenen en delen van notities.
 
@@ -147,7 +147,7 @@ curl --get 'https://notes.example.com/api/notes' \
 }
 ```
 
-`id` is de openbare notitie-ID van 22 letters/cijfers en mag niet met zoekparameters worden gecombineerd. Onbekende parameters, arrays, ongeldige UTF-8, stuurtekens en ongeldige cursors geven `400` met bijvoorbeeld `{"ok":false,"error":{"code":"invalid_parameters","message":"Invalid notes cursor."}}`. Een ontbrekende notitie geeft `404 not_found`. De leestoken geeft toegang tot de gehele privécollectie: bewaar hem uitsluitend in de toekomstige lokale connector. Deze wijziging bevat geen MCP-connector.
+`id` is de openbare notitie-ID van 22 letters/cijfers en mag niet met zoekparameters worden gecombineerd. Onbekende parameters, arrays, ongeldige UTF-8, stuurtekens en ongeldige cursors geven `400` met bijvoorbeeld `{"ok":false,"error":{"code":"invalid_parameters","message":"Invalid notes cursor."}}`. Een ontbrekende notitie geeft `404 not_found`. De leestoken geeft toegang tot de gehele privécollectie: bewaar hem in de beveiligde serverconfiguratie en de private clientconfiguratie. Codex gebruikt de remote MCP op `/mcp/`; de REST-API blijft beschikbaar voor bestaande integraties.
 
 ### Ubuntu installeren en lokaal controleren
 

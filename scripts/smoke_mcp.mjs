@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const endpoint = new URL(process.env.NOTES_MCP_URL ?? 'https://notes.qool.ovh/mcp');
+const endpoint = new URL(process.env.NOTES_MCP_URL ?? 'https://notes.qool.ovh/mcp/');
 assert.equal(endpoint.protocol, 'https:');
-assert.equal(endpoint.pathname, '/mcp');
+assert.equal(endpoint.pathname, '/mcp/');
 assert.ok(!endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash);
 const token = process.env.NOTES_READ_API_TOKEN;
 const query = process.env.NOTES_SMOKE_QUERY;

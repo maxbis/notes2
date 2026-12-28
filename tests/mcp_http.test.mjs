@@ -9,7 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 const base = process.env.NOTES_TEST_BASE_URL;
 assert.match(base ?? '', /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.equal(process.env.NOTES_MCP_FIXTURE_RUN, '1');
-const endpoint = `${base}/mcp`;
+const endpoint = `${base}/mcp/`;
 const read = 'read-test-placeholder';
 const headers = { Authorization: `Bearer ${read}`, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' };
 let sequence = 0;
@@ -62,7 +62,7 @@ for (const [options, status] of [
   [{ headers: { Accept: 'application/json, text/event-stream;q=0' } }, 406],
   [{ headers: { 'Content-Type': 'text/plain' } }, 415],
   [{ url: `${endpoint}?token=placeholder` }, 400],
-  [{ url: `${process.env.NOTES_TEST_INSECURE_URL}/mcp`, headers: { 'X-Forwarded-Proto': 'https' } }, 400],
+  [{ url: `${process.env.NOTES_TEST_INSECURE_URL}/mcp/`, headers: { 'X-Forwarded-Proto': 'https' } }, 400],
   ...['GET', 'DELETE', 'PUT', 'OPTIONS'].map(method => [{ method }, 405]),
 ]) {
   const r = await raw(envelope('tools/list'), options);

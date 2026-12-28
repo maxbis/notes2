@@ -8,10 +8,6 @@ if (getenv('NOTES_TEST_ASSUME_HTTPS') === '1') {
 }
 
 $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
-if ($path === '/mcp') {
-    require dirname(__DIR__) . '/public/mcp.php';
-    return true;
-}
 if ($path === '/api/notes') {
     require dirname(__DIR__) . '/public/api/notes.php';
     return true;
