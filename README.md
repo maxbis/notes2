@@ -1,5 +1,7 @@
 # Notes
 
+Remote read-only MCP for Codex: see [implementation, local tests, nginx/FPM deployment and cutover checklist](docs/api/mcp.md). The new `/mcp` endpoint requires an explicit nginx route; production access is pending deployment and smoke testing.
+
 Een kleine webapplicatie voor het schrijven, ordenen en delen van notities.
 
 ## Groepen en subgroepen

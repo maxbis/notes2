@@ -1,0 +1,7 @@
+{
+  "name": "notes-php-mcp-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {"test:mcp": "python3 tests/run_mcp_tests.py"},
+  "devDependencies": {"@modelcontextprotocol/sdk": "1.32.3"}
+}
